@@ -1,19 +1,19 @@
 <?php
 
-namespace OCA\NextcloudAppTemplate\Settings;
+namespace OCA\Habitica\Settings;
 
-use OCA\NextcloudAppTemplate\AppInfo\Application;
+use OCA\Habitica\AppInfo\Application;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\IAppConfig;
 use OCP\IL10N;
 use OCP\Settings\ISettings;
 use OCP\Util;
 
-class Admin implements ISettings {
-	private IL10N $l;
-	private IAppConfig $config;
-
-	public function __construct(IAppConfig $config, IL10N $l) {
+class UserSettings implements ISettings {
+	public function __construct(
+		private IAppConfig $config,
+		private IL10N $l,
+	) {
 		$this->config = $config;
 		$this->l = $l;
 	}
@@ -22,8 +22,8 @@ class Admin implements ISettings {
 	 * @return TemplateResponse
 	 */
 	public function getForm(): TemplateResponse {
-		Util::addScript(Application::APP_ID, Application::JS_DIR . '/nextcloudapptemplate-main');
-		Util::addStyle(Application::APP_ID, Application::CSS_DIR . '/nextcloudapptemplate-style');
+		Util::addScript(Application::APP_ID, Application::JS_DIR . '/habitica-settings');
+		Util::addStyle(Application::APP_ID, Application::CSS_DIR . '/habitica-style');
 		return new TemplateResponse(Application::APP_ID, 'settings', [], '');
 	}
 

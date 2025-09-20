@@ -1,9 +1,9 @@
 {
     "openapi": "3.0.3",
     "info": {
-        "title": "nextcloudapptemplate",
+        "title": "habitica",
         "version": "0.0.1",
-        "description": "Automatically fills the currency rates for your Cospend projects daily.",
+        "description": "Integrates Habitica into Nextcloud Tasks",
         "license": {
             "name": "agpl"
         }
@@ -47,11 +47,11 @@
         }
     },
     "paths": {
-        "/ocs/v2.php/apps/nextcloudapptemplate/api/hello": {
+        "/ocs/v2.php/apps/habitica/api/settings": {
             "get": {
-                "operationId": "api-get-hello",
-                "summary": "GET /api/hello",
-                "description": "Returns a simple hello message and the last time the server said hello.",
+                "operationId": "api-get-settings",
+                "summary": "GET /api/settings",
+                "description": "Fetch Habitica settings for the current user from IAppConfig. Stored keys are scoped per-user (e.g., \"user_id-{uid}\", \"api_key-{uid}\").",
                 "tags": [
                     "api"
                 ],
@@ -77,7 +77,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Data returned successfully.",
+                        "description": "Settings returned successfully.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -99,14 +99,15 @@
                                                 "data": {
                                                     "type": "object",
                                                     "required": [
-                                                        "message",
-                                                        "at"
+                                                        "user_id",
+                                                        "api_key"
                                                     ],
                                                     "properties": {
-                                                        "message": {
-                                                            "type": "string"
+                                                        "user_id": {
+                                                            "type": "string",
+                                                            "nullable": true
                                                         },
-                                                        "at": {
+                                                        "api_key": {
                                                             "type": "string",
                                                             "nullable": true
                                                         }
@@ -150,9 +151,9 @@
                 }
             },
             "post": {
-                "operationId": "api-post-hello",
-                "summary": "POST /api/hello",
-                "description": "Accepts example payload and returns a message + timestamp.",
+                "operationId": "api-post-settings",
+                "summary": "POST /api/settings",
+                "description": "Update Habitica settings for the current user in IAppConfig. Stored keys are scoped per-user (e.g., \"user_id-{uid}\", \"api_key-{uid}\").",
                 "tags": [
                     "api"
                 ],
@@ -174,23 +175,15 @@
                                     "data": {
                                         "type": "object",
                                         "default": {},
-                                        "description": "Request payload for creating a hello message.",
+                                        "description": "Incoming settings. Missing/empty values clear the corresponding keys.",
                                         "properties": {
-                                            "name": {
-                                                "type": "string"
+                                            "user_id": {
+                                                "type": "string",
+                                                "nullable": true
                                             },
-                                            "theme": {
-                                                "type": "string"
-                                            },
-                                            "items": {
-                                                "type": "array",
-                                                "items": {
-                                                    "type": "string"
-                                                }
-                                            },
-                                            "counter": {
-                                                "type": "integer",
-                                                "format": "int64"
+                                            "api_key": {
+                                                "type": "string",
+                                                "nullable": true
                                             }
                                         }
                                     }
@@ -213,7 +206,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Data returned successfully.",
+                        "description": "Settings saved successfully.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -235,15 +228,17 @@
                                                 "data": {
                                                     "type": "object",
                                                     "required": [
-                                                        "message",
-                                                        "at"
+                                                        "user_id",
+                                                        "api_key"
                                                     ],
                                                     "properties": {
-                                                        "message": {
-                                                            "type": "string"
+                                                        "user_id": {
+                                                            "type": "string",
+                                                            "nullable": true
                                                         },
-                                                        "at": {
-                                                            "type": "string"
+                                                        "api_key": {
+                                                            "type": "string",
+                                                            "nullable": true
                                                         }
                                                     }
                                                 }

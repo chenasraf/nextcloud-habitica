@@ -1,11 +1,11 @@
 <?php
 
-use OCA\NextcloudAppTemplate\AppInfo\Application;
+use OCA\Habitica\AppInfo\Application;
 use OCP\Util;
 
 /* @var array $_ */
 $script = $_['script'];
-Util::addScript(Application::APP_ID, Application::JS_DIR . "/nextcloudapptemplate-$script");
-Util::addStyle(Application::APP_ID, Application::CSS_DIR . '/nextcloudapptemplate-style');
+Util::addScript(Application::APP_ID, Application::JS_DIR . "/habitica-$script");
+Util::addStyle(Application::APP_ID, Application::CSS_DIR . '/habitica-style');
 ?>
-<div id="nextcloudapptemplate-app"></div>
+<div id="habitica-app"></div>

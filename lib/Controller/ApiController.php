@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace OCA\NextcloudAppTemplate\Controller;
+namespace OCA\Habitica\Controller;
 
-use OCA\NextcloudAppTemplate\AppInfo;
+use OCA\Habitica\AppInfo;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\ApiRoute;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
@@ -13,95 +13,137 @@ use OCP\AppFramework\OCSController;
 use OCP\IAppConfig;
 use OCP\IL10N;
 use OCP\IRequest;
+use OCP\IUserSession;
+use OCP\Security\ICrypto;
 
 final class ApiController extends OCSController {
-	/** @var IAppConfig */
-	private $config;
-
-	/** @var IL10N */
-	private $l10n;
-
 	public function __construct(
 		string $appName,
 		IRequest $request,
-		IAppConfig $config,
-		IL10N $l10n,
+		private IAppConfig $config,
+		private IL10N $l10n,
+		private IUserSession $userSession,
+		private ICrypto $crypto,
 	) {
 		parent::__construct($appName, $request);
 		$this->config = $config;
 		$this->l10n = $l10n;
+		$this->userSession = $userSession;
+		$this->crypto = $crypto;
 	}
 
 	/**
-	 * GET /api/hello
+	 * Build a per-user config key by appending "-{userId}".
 	 *
-	 * Returns a simple hello message and the last time the server said hello.
-	 *
-	 * @return DataResponse<Http::STATUS_OK, array{message: string, at: string|null}, array{}>
-	 *
-	 * 200: Data returned successfully.
+	 * @param string $base Base key (e.g., "user_id" or "api_key")
+	 * @return string Key scoped to the current user (e.g., "user_id-chen")
 	 */
-	#[ApiRoute(verb: 'GET', url: '/api/hello')]
-	#[NoAdminRequired]
-	public function getHello(): DataResponse {
-		$lastAt = $this->config->getValueString(AppInfo\Application::APP_ID, 'last_hello_at', '');
-		$at = $lastAt !== '' ? $lastAt : null;
+	private function keyForUser(string $base): string {
+		$user = $this->userSession->getUser();
+		$uid = $user ? $user->getUID() : '';
+		return $base . '-' . $uid;
+	}
 
-		$message = (string)$this->l10n->t('👋 Hello from server!');
+	/**
+	 * Decrypt a value previously stored with {@see ICrypto::encrypt()}.
+	 *
+	 * @param string $ciphertext Encrypted value.
+	 * @return string|null Plaintext on success, or null if empty/invalid.
+	 */
+	private function decryptOrNull(string $ciphertext): ?string {
+		if ($ciphertext === '') {
+			return null;
+		}
+		try {
+			$plain = $this->crypto->decrypt($ciphertext);
+			// ICrypto::decrypt returns a string; normalize empty to null
+			return $plain !== '' ? $plain : null;
+		} catch (\Throwable $e) {
+			// If decryption fails (e.g., key rotation), treat as absent
+			return null;
+		}
+	}
+
+	/**
+	 * GET /api/settings
+	 *
+	 * Fetch Habitica settings for the current user from IAppConfig.
+	 * Stored keys are scoped per-user (e.g., "user_id-{uid}", "api_key-{uid}").
+	 *
+	 * @return DataResponse<Http::STATUS_OK, array{
+	 *   user_id: string|null,
+	 *   api_key: string|null
+	 * }, array{}>
+	 *
+	 * 200: Settings returned successfully.
+	 */
+	#[ApiRoute(verb: 'GET', url: '/api/settings')]
+	#[NoAdminRequired]
+	public function getSettings(): DataResponse {
+		$appId = AppInfo\Application::APP_ID;
+
+		$userIdKey = $this->keyForUser('user_id');
+		$apiKeyKey = $this->keyForUser('api_key');
+
+		$userIdRaw = $this->config->getValueString($appId, $userIdKey, '');
+		$apiKeyEnc = $this->config->getValueString($appId, $apiKeyKey, '');
 
 		return new DataResponse([
-			'message' => $message,
-			'at' => $at,
+			'user_id' => $userIdRaw !== '' ? $userIdRaw : null,
+			'api_key' => $this->decryptOrNull($apiKeyEnc),
 		]);
 	}
 
 	/**
-	 * POST /api/hello
+	 * POST /api/settings
 	 *
-	 * Accepts example payload and returns a message + timestamp.
+	 * Update Habitica settings for the current user in IAppConfig.
+	 * Stored keys are scoped per-user (e.g., "user_id-{uid}", "api_key-{uid}").
 	 *
 	 * @param array{
-	 *   name?: string,
-	 *   theme?: string,
-	 *   items?: list<string>,
-	 *   counter?: int
-	 * } $data Request payload for creating a hello message.
+	 *   user_id?: string|null,
+	 *   api_key?: string|null
+	 * } $data Incoming settings. Missing/empty values clear the corresponding keys.
 	 *
-	 * @return DataResponse<Http::STATUS_OK, array{message: string, at: string}, array{}>
+	 * @return DataResponse<Http::STATUS_OK, array{
+	 *   user_id: string|null,
+	 *   api_key: string|null
+	 * }, array{}>
 	 *
-	 * 200: Data returned successfully.
+	 * 200: Settings saved successfully.
 	 */
-	#[ApiRoute(verb: 'POST', url: '/api/hello')]
+	#[ApiRoute(verb: 'POST', url: '/api/settings')]
 	#[NoAdminRequired]
-	public function postHello(mixed $data = []): DataResponse {
-		// Normalize incoming payload (be permissive for the example)
-		$name = isset($data['name']) && is_string($data['name']) ? trim($data['name']) : '';
-		$theme = isset($data['theme']) && is_string($data['theme']) ? $data['theme'] : null;
-		$items = isset($data['items']) && is_array($data['items']) ? $data['items'] : [];
-		$counter = isset($data['counter']) && is_int($data['counter']) ? $data['counter'] : 0;
+	public function postSettings(mixed $data = []): DataResponse {
+		$appId = AppInfo\Application::APP_ID;
 
-		// Build a friendly message (localized)
-		$who = $name !== '' ? $name : (string)$this->l10n->t('there');
-		$message = (string)$this->l10n->t('Hello, %s!', [$who]);
+		$userIdKey = $this->keyForUser('user_id');
+		$apiKeyKey = $this->keyForUser('api_key');
 
-		// Optionally include a tiny summary (kept simple for the example)
-		if ($theme !== null) {
-			$message .= ' ' . (string)$this->l10n->t('Theme: %s.', [$theme]);
-		}
-		if (!empty($items)) {
-			$message .= ' ' . (string)$this->l10n->t('Items: %d.', [count($items)]);
-		}
-		if ($counter !== 0) {
-			$message .= ' ' . (string)$this->l10n->t('Counter: %d.', [$counter]);
+		// Normalize inputs (empty string -> null)
+		$userId = isset($data['user_id']) && is_string($data['user_id']) ? trim($data['user_id']) : null;
+		$apiKey = isset($data['api_key']) && is_string($data['api_key']) ? trim($data['api_key']) : null;
+
+		// Persist user_id (null clears)
+		if ($userId === null || $userId === '') {
+			$this->config->deleteKey($appId, $userIdKey);
+		} else {
+			$this->config->setValueString($appId, $userIdKey, $userId);
 		}
 
-		// Stamp "now" and persist as the last hello time
-		$now = (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->format(\DATE_ATOM);
-		$this->config->setValueString(AppInfo\Application::APP_ID, 'last_hello_at', $now);
+		// Persist api_key encrypted (null clears)
+		if ($apiKey === null || $apiKey === '') {
+			$this->config->deleteKey($appId, $apiKeyKey);
+		} else {
+			// Encrypt at rest
+			$encrypted = $this->crypto->encrypt($apiKey);
+			$this->config->setValueString($appId, $apiKeyKey, $encrypted);
+		}
 
 		return new DataResponse([
-			'message' => $message,
-			'at' => $now,
+			'user_id' => $userId ?: null,
+			// Return plaintext back to the caller (current user) so the UI can reflect it.
+			'api_key' => $apiKey ?: null,
 		]);
 	}
 }

@@ -1,1 +1,1 @@
-<div id="nextcloudapptemplate-settings"></div>
+<div id="habitica-settings"></div>

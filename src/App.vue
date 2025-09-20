@@ -1,5 +1,5 @@
 <template>
-  <NcContent app-name="nextcloud-hello-world">
+  <NcContent app-name="habitica">
     <!-- Left sidebar -->
     <NcAppNavigation>
       <template #search>
@@ -98,21 +98,21 @@ export default {
       searchValue: '',
       isRouterLoading: false,
       // Mount path for this app section; adjust to your mount.
-      basePath: '/apps/nextcloud-hello-world',
+      basePath: '/apps/habitica',
       strings: {
-        title: t('nextcloud-hello-world', 'Hello World — App'),
+        title: t('habitica', 'Hello World — App'),
         subtitle: t(
-          'nextcloud-hello-world',
+          'habitica',
           'Use the sidebar to navigate between views. Backend calls use {cStart}axios{cEnd} and OCS responses.',
           { cStart: '<code>', cEnd: '</code>' },
           undefined,
           { escape: false },
         ),
-        searchLabel: t('nextcloud-hello-world', 'Search'),
-        searchPlaceholder: t('nextcloud-hello-world', 'Type to filter…'),
-        navHome: t('nextcloud-hello-world', 'Home'),
-        navExamples: t('nextcloud-hello-world', 'Examples'),
-        navAbout: t('nextcloud-hello-world', 'About'),
+        searchLabel: t('habitica', 'Search'),
+        searchPlaceholder: t('habitica', 'Type to filter…'),
+        navHome: t('habitica', 'Home'),
+        navExamples: t('habitica', 'Examples'),
+        navAbout: t('habitica', 'About'),
       },
       _removeBeforeEach: null,
       _removeAfterEach: null,

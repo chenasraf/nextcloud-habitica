@@ -163,10 +163,10 @@ export default {
       name: '',
       themeLabel: null,
       themeOptions: [
-        { label: t('nextcloud-hello-world', 'Light'), value: 'light' },
-        { label: t('nextcloud-hello-world', 'Dark'), value: 'dark' },
+        { label: t('habitica', 'Light'), value: 'light' },
+        { label: t('habitica', 'Dark'), value: 'dark' },
         {
-          label: n('nextcloud-hello-world', 'System (1 option)', 'System (%n options)', 2),
+          label: n('habitica', 'System (1 option)', 'System (%n options)', 2),
           value: 'system',
         },
       ],
@@ -176,15 +176,15 @@ export default {
 
       strings: {
         // Toolbar
-        searchLabel: t('nextcloud-hello-world', 'Search'),
-        searchPlaceholder: t('nextcloud-hello-world', 'Filter messages…'),
-        refresh: t('nextcloud-hello-world', 'Refresh'),
-        showForm: t('nextcloud-hello-world', 'Show form'),
-        hideForm: t('nextcloud-hello-world', 'Hide form'),
+        searchLabel: t('habitica', 'Search'),
+        searchPlaceholder: t('habitica', 'Filter messages…'),
+        refresh: t('habitica', 'Refresh'),
+        showForm: t('habitica', 'Show form'),
+        hideForm: t('habitica', 'Hide form'),
 
         // Info
         quickHelp: t(
-          'nextcloud-hello-world',
+          'habitica',
           'Use the form to post a hello. The list shows recent hellos fetched from the server. All user-visible text is centralized in {cStart}strings{cEnd}.',
           { cStart: '<code>', cEnd: '</code>' },
           undefined,
@@ -192,26 +192,26 @@ export default {
         ),
 
         // Form
-        formHeader: t('nextcloud-hello-world', 'Say hello'),
-        nameInputLabel: t('nextcloud-hello-world', 'Name'),
-        nameInputPlaceholder: t('nextcloud-hello-world', 'e.g. Ada'),
-        themeLabel: t('nextcloud-hello-world', 'Theme'),
-        add: t('nextcloud-hello-world', 'Add'),
-        clear: t('nextcloud-hello-world', 'Clear'),
-        livePreview: t('nextcloud-hello-world', 'Preview:'),
+        formHeader: t('habitica', 'Say hello'),
+        nameInputLabel: t('habitica', 'Name'),
+        nameInputPlaceholder: t('habitica', 'e.g. Ada'),
+        themeLabel: t('habitica', 'Theme'),
+        add: t('habitica', 'Add'),
+        clear: t('habitica', 'Clear'),
+        livePreview: t('habitica', 'Preview:'),
 
         // List
-        loading: t('nextcloud-hello-world', 'Loading…'),
-        emptyTitle: t('nextcloud-hello-world', 'No hellos yet'),
-        emptyDesc: t('nextcloud-hello-world', 'Try adding one using the form above.'),
-        addExample: t('nextcloud-hello-world', 'Add example'),
-        colMessage: t('nextcloud-hello-world', 'Message'),
-        colAt: t('nextcloud-hello-world', 'Time'),
-        colActions: t('nextcloud-hello-world', 'Actions'),
-        duplicate: t('nextcloud-hello-world', 'Duplicate'),
-        remove: t('nextcloud-hello-world', 'Remove'),
-        clearAll: t('nextcloud-hello-world', 'Clear all'),
-        never: t('nextcloud-hello-world', 'Never'),
+        loading: t('habitica', 'Loading…'),
+        emptyTitle: t('habitica', 'No hellos yet'),
+        emptyDesc: t('habitica', 'Try adding one using the form above.'),
+        addExample: t('habitica', 'Add example'),
+        colMessage: t('habitica', 'Message'),
+        colAt: t('habitica', 'Time'),
+        colActions: t('habitica', 'Actions'),
+        duplicate: t('habitica', 'Duplicate'),
+        remove: t('habitica', 'Remove'),
+        clearAll: t('habitica', 'Clear all'),
+        never: t('habitica', 'Never'),
       },
     }
   },

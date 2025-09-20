@@ -1,17 +1,17 @@
 <?php
 
-namespace OCA\NextcloudAppTemplate\Sections;
+namespace OCA\Habitica\Sections;
 
-use OCA\NextcloudAppTemplate\AppInfo;
+use OCA\Habitica\AppInfo;
 use OCP\IL10N;
 use OCP\IURLGenerator;
 use OCP\Settings\IIconSection;
 
-class Admin implements IIconSection {
-	private IL10N $l;
-	private IURLGenerator $urlGenerator;
-
-	public function __construct(IL10N $l, IURLGenerator $urlGenerator) {
+class UserSettings implements IIconSection {
+	public function __construct(
+		private IL10N $l,
+		private IURLGenerator $urlGenerator,
+	) {
 		$this->l = $l;
 		$this->urlGenerator = $urlGenerator;
 	}
@@ -25,7 +25,7 @@ class Admin implements IIconSection {
 	}
 
 	public function getName(): string {
-		return $this->l->t('Nextcloud App Template');
+		return $this->l->t('Habitica');
 	}
 
 	public function getPriority(): int {

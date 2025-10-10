@@ -279,6 +279,351 @@
                     }
                 }
             }
+        },
+        "/ocs/v2.php/apps/habitica/api/webhook": {
+            "post": {
+                "operationId": "api-webhook",
+                "summary": "POST /api/webhook",
+                "description": "Handle incoming webhook events from Habitica API. This is a public endpoint that handles incoming events for processing.",
+                "tags": [
+                    "api"
+                ],
+                "security": [
+                    {},
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "data": {
+                                        "type": "object",
+                                        "default": {},
+                                        "description": "Webhook payload from Habitica"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "parameters": [
+                    {
+                        "name": "x-client-id",
+                        "in": "header",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "x-webhook-id",
+                        "in": "header",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "user-agent",
+                        "in": "header",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Webhook received successfully.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "success",
+                                                        "message"
+                                                    ],
+                                                    "properties": {
+                                                        "success": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "message": {
+                                                            "type": "string"
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/ocs/v2.php/apps/habitica/api/sync": {
+            "post": {
+                "operationId": "api-sync",
+                "summary": "POST /api/sync",
+                "description": "Sync tasks between CalDAV and Habitica.",
+                "tags": [
+                    "api"
+                ],
+                "security": [
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "direction": {
+                                        "type": "string",
+                                        "default": "both",
+                                        "description": "Sync direction: 'both' (default), 'caldav-to-habitica', or 'habitica-to-caldav'"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "parameters": [
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Sync completed successfully.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "success",
+                                                        "direction"
+                                                    ],
+                                                    "properties": {
+                                                        "success": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "direction": {
+                                                            "type": "string"
+                                                        },
+                                                        "caldav_to_habitica": {
+                                                            "type": "object",
+                                                            "required": [
+                                                                "created",
+                                                                "failed",
+                                                                "skipped",
+                                                                "results"
+                                                            ],
+                                                            "properties": {
+                                                                "created": {
+                                                                    "type": "integer",
+                                                                    "format": "int64"
+                                                                },
+                                                                "failed": {
+                                                                    "type": "integer",
+                                                                    "format": "int64"
+                                                                },
+                                                                "skipped": {
+                                                                    "type": "integer",
+                                                                    "format": "int64"
+                                                                },
+                                                                "results": {
+                                                                    "type": "array",
+                                                                    "items": {
+                                                                        "type": "object",
+                                                                        "required": [
+                                                                            "task",
+                                                                            "success",
+                                                                            "habitica_id",
+                                                                            "error"
+                                                                        ],
+                                                                        "properties": {
+                                                                            "task": {
+                                                                                "type": "object",
+                                                                                "additionalProperties": {
+                                                                                    "type": "object"
+                                                                                }
+                                                                            },
+                                                                            "success": {
+                                                                                "type": "boolean"
+                                                                            },
+                                                                            "habitica_id": {
+                                                                                "type": "string",
+                                                                                "nullable": true
+                                                                            },
+                                                                            "error": {
+                                                                                "type": "string",
+                                                                                "nullable": true
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        },
+                                                        "habitica_to_caldav": {
+                                                            "type": "object",
+                                                            "required": [
+                                                                "created",
+                                                                "updated",
+                                                                "failed",
+                                                                "skipped",
+                                                                "results"
+                                                            ],
+                                                            "properties": {
+                                                                "created": {
+                                                                    "type": "integer",
+                                                                    "format": "int64"
+                                                                },
+                                                                "updated": {
+                                                                    "type": "integer",
+                                                                    "format": "int64"
+                                                                },
+                                                                "failed": {
+                                                                    "type": "integer",
+                                                                    "format": "int64"
+                                                                },
+                                                                "skipped": {
+                                                                    "type": "integer",
+                                                                    "format": "int64"
+                                                                },
+                                                                "results": {
+                                                                    "type": "array",
+                                                                    "items": {
+                                                                        "type": "object",
+                                                                        "required": [
+                                                                            "task",
+                                                                            "success",
+                                                                            "caldav_uri",
+                                                                            "error"
+                                                                        ],
+                                                                        "properties": {
+                                                                            "task": {
+                                                                                "type": "object",
+                                                                                "additionalProperties": {
+                                                                                    "type": "object"
+                                                                                }
+                                                                            },
+                                                                            "success": {
+                                                                                "type": "boolean"
+                                                                            },
+                                                                            "caldav_uri": {
+                                                                                "type": "string",
+                                                                                "nullable": true
+                                                                            },
+                                                                            "error": {
+                                                                                "type": "string",
+                                                                                "nullable": true
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Current user is not logged in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     },
     "tags": []

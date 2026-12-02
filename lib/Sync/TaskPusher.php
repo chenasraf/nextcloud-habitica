@@ -69,6 +69,7 @@ class TaskPusher {
 		SyncGuard::enter($uid);
 		try {
 			$habitica = $this->habitica->withoutWaiting();
+			$this->pairs->beginPass($uid, $habitica, $credentials);
 			$result = new SyncResult();
 			$calendarId = $list->getCalendarId();
 			$data = $removed ? null : $this->taskLists->taskData($calendarId, $objectUri);

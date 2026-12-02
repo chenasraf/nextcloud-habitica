@@ -116,7 +116,7 @@ class TaskMapperTest extends TestCase {
 
 		$this->assertNotNull($updated);
 		$task = TaskMapper::fromVTodo(1, 'a.ics', $updated, 0);
-		$this->assertEquals(new TaskFields('Buy oat milk', 'old', true, '2026-12-05', difficulty: 'hard'), $task?->fields, 'notes were not asked for');
+		$this->assertEquals(new TaskFields('Buy oat milk', 'old', true, '2026-12-05', difficulty: 'hard', categories: ['errands']), $task?->fields, 'notes were not asked for');
 		$this->assertStringContainsString('DUE;VALUE=DATE:20261205', $updated);
 		$this->assertStringContainsString('CATEGORIES:errands', $updated);
 		$this->assertStringContainsString('PRIORITY:1', $updated);

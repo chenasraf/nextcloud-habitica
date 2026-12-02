@@ -86,6 +86,21 @@ class SyncRunner {
 		}
 	}
 
+	/**
+	 * Remove the Habitica tags the app created for Categories that no To-Do uses any more.
+	 *
+	 * @return int How many were removed
+	 * @throws HabiticaException
+	 */
+	public function tidyTags(string $uid): int {
+		$credentials = $this->credentials->get($uid);
+		if ($credentials === null) {
+			return 0;
+		}
+		$todos = [...$this->habitica->listTodos($credentials), ...$this->habitica->listCompletedTodos($credentials)];
+		return $this->pairs->cleanUpTags($uid, $this->habitica, $credentials, $todos);
+	}
+
 	public function lastSyncAt(string $uid): ?int {
 		$value = $this->config->getUserValue($uid, Application::APP_ID, self::KEY_LAST_SYNC);
 		return $value !== '' ? (int)$value : null;
@@ -182,6 +197,7 @@ class SyncRunner {
 		}
 
 		$tz = $this->preferences->timezone($uid);
+		$this->pairs->beginPass($uid, $this->habitica, $credentials);
 		$state = new SyncState($lists, $this->openTodos($credentials), $this->links->findForUser($uid));
 		if ($confirmFirstSync && self::hasPending($lists)) {
 			$this->confirmFirstSync($uid, $state, $result);
@@ -340,7 +356,7 @@ class SyncRunner {
 	 */
 	private function pullTodos(string $uid, SyncState $state, SyncResult $result): void {
 		foreach ($state->todos as $habiticaId => $todo) {
-			$taggedList = $state->listForTags(self::tags($todo));
+			$taggedList = $state->listForTags(TaskMapper::todoTags($todo));
 			$link = $state->linkForTodo($habiticaId);
 
 			if ($link !== null) {
@@ -388,20 +404,5 @@ class SyncRunner {
 		$link->setSyncedAt($this->timeFactory->getTime());
 		$this->links->update($link);
 		$result->moved++;
-	}
-
-	/**
-	 * @param array<array-key, mixed> $todo
-	 * @return list<string>
-	 */
-	private static function tags(array $todo): array {
-		$tags = [];
-		/** @psalm-suppress MixedAssignment */
-		foreach (Json::asArray($todo['tags'] ?? null) as $tag) {
-			if (is_string($tag)) {
-				$tags[] = $tag;
-			}
-		}
-		return $tags;
 	}
 }

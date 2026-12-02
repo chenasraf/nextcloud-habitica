@@ -233,6 +233,13 @@ class HabiticaClient {
 	/**
 	 * @throws HabiticaException
 	 */
+	public function deleteTag(Credentials $credentials, string $tagId): void {
+		$this->request($credentials, 'DELETE', 'tags/' . rawurlencode($tagId));
+	}
+
+	/**
+	 * @throws HabiticaException
+	 */
 	public function renameTag(Credentials $credentials, string $tagId, string $name): void {
 		$this->request($credentials, 'PUT', 'tags/' . rawurlencode($tagId), ['name' => $name]);
 	}

@@ -11,6 +11,7 @@ use OCA\Habitica\Db\SyncedList;
 use OCA\Habitica\Db\SyncedListMapper;
 use OCA\Habitica\Habitica\Credentials;
 use OCA\Habitica\Habitica\HabiticaException;
+use OCA\Habitica\Service\CreatedTags;
 use OCA\Habitica\Service\CredentialStore;
 use OCA\Habitica\Service\UserPreferences;
 use OCA\Habitica\Sync\PairSync;
@@ -84,7 +85,7 @@ class TaskPusherTest extends TestCase {
 			$taskLists,
 			$credentials,
 			$this->habitica,
-			new PairSync($this->links, $taskLists, new UserPreferences(Server::get(IConfig::class)), $time),
+			new PairSync($this->links, $taskLists, new UserPreferences(Server::get(IConfig::class)), $this->syncedLists, new CreatedTags(Server::get(IConfig::class)), $time),
 			new UserPreferences(Server::get(IConfig::class)),
 			Server::get(ILockingProvider::class),
 			$this->jobs,

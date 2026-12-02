@@ -56,6 +56,7 @@ final class TaskMapper {
 				due: $due,
 				reminders: array_values(self::alarms($todo)),
 				difficulty: $difficulty->difficultyForPriority((int)self::text($todo, 'PRIORITY')),
+				categories: self::categories($todo),
 			),
 			completed: $completed,
 			cancelled: $status === 'CANCELLED',
@@ -71,13 +72,13 @@ final class TaskMapper {
 	 * @param string|null $appReminder A reminder the app adds at the task's due time
 	 * @return array<string, mixed>
 	 */
-	public static function newTodo(NextcloudTask $task, string $listTagId, \DateTimeZone $tz = new \DateTimeZone('UTC'), ?string $appReminder = null): array {
+	public static function newTodo(NextcloudTask $task, string $listTagId, \DateTimeZone $tz = new \DateTimeZone('UTC'), ?string $appReminder = null, ?TagBook $tags = null): array {
 		return [
 			'type' => 'todo',
 			'text' => $task->fields->title,
 			'notes' => $task->fields->notes,
 			'alias' => self::alias($task->uid),
-			'tags' => [$listTagId],
+			'tags' => array_values(array_unique([$listTagId, ...($tags?->tagIds($task->fields->categories) ?? [])])),
 		] + self::todoUpdate($task->fields, [TaskFields::DUE, TaskFields::REMINDERS, TaskFields::DIFFICULTY], $tz, [], $appReminder);
 	}
 
@@ -104,6 +105,7 @@ final class TaskMapper {
 			self::writeDue($component, $fields->due, $tz);
 			self::writeAlarms($component, $fields->reminders, $fields->title);
 			self::writePriority($component, $fields->difficulty, $difficulty);
+			self::writeCategories($component, $fields->categories);
 		}
 		return $calendar->serialize();
 	}
@@ -150,6 +152,9 @@ final class TaskMapper {
 		if (in_array(TaskFields::DIFFICULTY, $fields, true)) {
 			self::writePriority($todo, $values->difficulty, $difficulty);
 		}
+		if (in_array(TaskFields::CATEGORIES, $fields, true)) {
+			self::writeCategories($todo, $values->categories);
+		}
 		self::set($todo, 'LAST-MODIFIED', $now);
 		self::set($todo, 'DTSTAMP', $now);
 
@@ -164,7 +169,7 @@ final class TaskMapper {
 	 * @param string|null $appReminder A reminder the app adds at the task's due time
 	 * @return array<string, mixed>
 	 */
-	public static function todoUpdate(TaskFields $values, array $fields, \DateTimeZone $tz = new \DateTimeZone('UTC'), array $current = [], ?string $appReminder = null): array {
+	public static function todoUpdate(TaskFields $values, array $fields, \DateTimeZone $tz = new \DateTimeZone('UTC'), array $current = [], ?string $appReminder = null, ?TagBook $tags = null): array {
 		$update = [];
 		if (in_array(TaskFields::TITLE, $fields, true)) {
 			$update['text'] = $values->title;
@@ -200,6 +205,9 @@ final class TaskMapper {
 		if (in_array(TaskFields::DIFFICULTY, $fields, true) && $values->difficulty !== null) {
 			$update['priority'] = DifficultyMap::habiticaPriority($values->difficulty);
 		}
+		if (in_array(TaskFields::CATEGORIES, $fields, true) && $tags !== null) {
+			$update['tags'] = array_values(array_unique([...$tags->listTagsAmong(self::todoTags($current)), ...$tags->tagIds($values->categories)]));
+		}
 		return $update;
 	}
 
@@ -207,7 +215,7 @@ final class TaskMapper {
 	 * @param array<array-key, mixed> $todo
 	 * @param string|null $appReminder The reminder the app added itself, left out as it never syncs back
 	 */
-	public static function todoFields(array $todo, \DateTimeZone $tz = new \DateTimeZone('UTC'), ?string $appReminder = null): TaskFields {
+	public static function todoFields(array $todo, \DateTimeZone $tz = new \DateTimeZone('UTC'), ?string $appReminder = null, ?TagBook $tags = null): TaskFields {
 		$date = Json::stringAt($todo, 'date');
 		$time = $date !== null ? strtotime($date) : false;
 		$due = $time !== false
@@ -221,6 +229,7 @@ final class TaskMapper {
 			due: $due,
 			reminders: array_values(array_filter(self::todoReminders($todo), fn (string $moment): bool => $moment !== $appReminder)),
 			difficulty: DifficultyMap::fromHabiticaPriority($todo['priority'] ?? null),
+			categories: $tags?->categories(self::todoTags($todo)) ?? [],
 		);
 	}
 
@@ -360,6 +369,51 @@ final class TaskMapper {
 			if ($alarm instanceof VAlarm) {
 				$alarm->add('TRIGGER', $at, ['VALUE' => 'DATE-TIME']);
 			}
+		}
+	}
+
+	/**
+	 * The tag IDs a To-Do carries.
+	 *
+	 * @param array<array-key, mixed> $todo
+	 * @return list<string>
+	 */
+	public static function todoTags(array $todo): array {
+		$tags = [];
+		/** @psalm-suppress MixedAssignment */
+		foreach (Json::asArray($todo['tags'] ?? null) as $tag) {
+			if (is_string($tag) && $tag !== '') {
+				$tags[] = $tag;
+			}
+		}
+		return $tags;
+	}
+
+	/**
+	 * @return list<string>
+	 */
+	private static function categories(VTodo $todo): array {
+		$names = [];
+		/** @psalm-suppress MixedAssignment sabre types select() as a plain array */
+		foreach ($todo->select('CATEGORIES') as $property) {
+			if ($property instanceof Property) {
+				foreach ($property->getParts() as $part) {
+					if (is_string($part)) {
+						$names[] = $part;
+					}
+				}
+			}
+		}
+		return $names;
+	}
+
+	/**
+	 * @param list<string> $categories
+	 */
+	private static function writeCategories(VTodo $todo, array $categories): void {
+		$todo->remove('CATEGORIES');
+		if ($categories !== []) {
+			$todo->add('CATEGORIES', $categories);
 		}
 	}
 

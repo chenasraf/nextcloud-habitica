@@ -57,6 +57,7 @@ class ReconcileJob extends TimedJob {
 			}
 			try {
 				$this->runner->run($uid);
+				$this->runner->tidyTags($uid);
 			} catch (NotConnectedException) {
 				// Lists outlive a credential that could not be read; nothing to sync until reconnected.
 			} catch (\Exception $e) {

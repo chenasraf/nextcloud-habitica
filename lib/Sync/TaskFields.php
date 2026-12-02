@@ -17,16 +17,20 @@ final readonly class TaskFields {
 	public const DUE = 'due';
 	public const REMINDERS = 'reminders';
 	public const DIFFICULTY = 'difficulty';
+	public const CATEGORIES = 'categories';
 
-	public const ALL = [self::TITLE, self::NOTES, self::COMPLETED, self::DUE, self::REMINDERS, self::DIFFICULTY];
+	public const ALL = [self::TITLE, self::NOTES, self::COMPLETED, self::DUE, self::REMINDERS, self::DIFFICULTY, self::CATEGORIES];
 
 	/** @var list<string> */
 	public array $reminders;
+	/** @var list<string> */
+	public array $categories;
 
 	/**
 	 * @param string|null $due The due day as "YYYY-MM-DD" in the user's time zone
 	 * @param list<string> $reminders Reminder moments as UTC "YYYY-MM-DDTHH:MM:SSZ"
 	 * @param string|null $difficulty One of {@see DifficultyMap::DIFFICULTIES}
+	 * @param list<string> $categories Category names
 	 */
 	public function __construct(
 		public string $title,
@@ -35,10 +39,14 @@ final readonly class TaskFields {
 		public ?string $due = null,
 		array $reminders = [],
 		public ?string $difficulty = null,
+		array $categories = [],
 	) {
 		$reminders = array_values(array_unique($reminders));
 		sort($reminders);
 		$this->reminders = $reminders;
+		$categories = array_values(array_unique(array_filter(array_map('trim', $categories), fn (string $name): bool => $name !== '')));
+		sort($categories);
+		$this->categories = $categories;
 	}
 
 	/**
@@ -54,6 +62,7 @@ final readonly class TaskFields {
 			self::DUE => self::hash($this->due ?? ''),
 			self::REMINDERS => self::hash(implode(',', $this->reminders)),
 			self::DIFFICULTY => self::hash($this->difficulty ?? ''),
+			self::CATEGORIES => self::hash(implode("\n", $this->categories)),
 		];
 	}
 
@@ -72,6 +81,7 @@ final readonly class TaskFields {
 			due: $field === self::DUE ? $source->due : $this->due,
 			reminders: $field === self::REMINDERS ? $source->reminders : $this->reminders,
 			difficulty: $field === self::DIFFICULTY ? $source->difficulty : $this->difficulty,
+			categories: $field === self::CATEGORIES ? $source->categories : $this->categories,
 		);
 	}
 

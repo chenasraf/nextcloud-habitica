@@ -132,4 +132,12 @@ class FakeHabiticaClient extends HabiticaClient {
 		$this->tags[] = ['id' => $id, 'name' => $name];
 		return $id;
 	}
+
+	/** @var list<string> */
+	public array $deletedTags = [];
+
+	public function deleteTag(Credentials $credentials, string $tagId): void {
+		$this->deletedTags[] = $tagId;
+		$this->tags = array_values(array_filter($this->tags, fn (array $tag) => $tag['id'] !== $tagId));
+	}
 }

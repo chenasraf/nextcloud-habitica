@@ -9,6 +9,7 @@ use OCA\Habitica\Db\LinkMapper;
 use OCA\Habitica\Db\SyncedList;
 use OCA\Habitica\Db\SyncedListMapper;
 use OCA\Habitica\Habitica\Credentials;
+use OCA\Habitica\Service\CreatedTags;
 use OCA\Habitica\Service\CredentialStore;
 use OCA\Habitica\Service\UserPreferences;
 use OCA\Habitica\Sync\PairSync;
@@ -82,6 +83,7 @@ class SyncRunnerTest extends TestCase {
 		Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'last_sync_at');
 		Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'last_sync_error');
 		Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'due_time_reminder');
+		Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'created_tags');
 		Server::get(IConfig::class)->setUserValue(self::UID, 'core', 'timezone', 'Asia/Jerusalem');
 	}
 
@@ -112,7 +114,7 @@ class SyncRunnerTest extends TestCase {
 			Server::get(IConfig::class),
 			$time,
 			Server::get(ISecureRandom::class),
-			new PairSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), new UserPreferences(Server::get(IConfig::class)), $time),
+			new PairSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), new UserPreferences(Server::get(IConfig::class)), $this->syncedLists, new CreatedTags(Server::get(IConfig::class)), $time),
 			new UserPreferences(Server::get(IConfig::class)),
 			$this->createMock(LoggerInterface::class),
 		);
@@ -646,6 +648,74 @@ class SyncRunnerTest extends TestCase {
 		$this->habitica->editInApp($id, ['priority' => 1], '2099-01-01T00:00:00.000Z');
 		$this->runner()->run(self::UID);
 		$this->assertStringContainsString('PRIORITY:9', (string)$this->backend->getCalendarObject($this->calendarId, 'a.ics')['calendardata'], 'Easy comes back as priority 9');
+	}
+
+	/**
+	 * @return list<string>
+	 */
+	private function tagNames(string $todoId): array {
+		$names = [];
+		foreach ($this->habitica->todos[$todoId]['tags'] as $id) {
+			foreach ($this->habitica->tags as $tag) {
+				if ($tag['id'] === $id) {
+					$names[] = $tag['name'];
+				}
+			}
+		}
+		sort($names);
+		return $names;
+	}
+
+	public function testCategoriesBecomeTagsAlongsideTheListTag(): void {
+		$this->habitica->tags = [['id' => 'list-tag', 'name' => 'Tasks'], ['id' => 'mine', 'name' => 'Errands']];
+		$this->addTask($this->calendarId, 'a', "SUMMARY:Buy milk\r\nCATEGORIES:Errands,Shopping");
+
+		$this->runner()->run(self::UID);
+
+		$id = $this->onlyTodoId();
+		$this->assertSame(['Errands', 'Shopping', 'Tasks'], $this->tagNames($id));
+		$this->assertContains('list-tag', $this->habitica->todos[$id]['tags']);
+		$this->assertCount(3, $this->habitica->tags, 'Errands was reused, only Shopping was created');
+		$this->assertSame(0, $this->runner()->run(self::UID)->updatedInHabitica, 'settled');
+	}
+
+	public function testTagsAddedInHabiticaBecomeCategoriesButNotTheListTag(): void {
+		$this->habitica->tags = [['id' => 'list-tag', 'name' => 'Tasks'], ['id' => 'health', 'name' => 'Health']];
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Run');
+		$this->runner()->run(self::UID);
+		$id = $this->onlyTodoId();
+
+		$this->habitica->editInApp($id, ['tags' => ['list-tag', 'health']], '2099-01-01T00:00:00.000Z');
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(['Health'], $this->task('a')->fields->categories);
+	}
+
+	public function testRemovingACategoryKeepsTheListTag(): void {
+		$this->habitica->tags = [['id' => 'list-tag', 'name' => 'Tasks']];
+		$this->addTask($this->calendarId, 'a', "SUMMARY:Buy milk\r\nCATEGORIES:Errands");
+		$this->runner()->run(self::UID);
+		$id = $this->onlyTodoId();
+
+		$this->editTask($this->calendarId, 'a', 'SUMMARY:Buy milk');
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(['list-tag'], $this->habitica->todos[$id]['tags']);
+	}
+
+	public function testOnlyUnusedTagsTheAppCreatedAreRemoved(): void {
+		$this->habitica->tags = [['id' => 'list-tag', 'name' => 'Tasks'], ['id' => 'mine', 'name' => 'Unused but mine']];
+		$this->addTask($this->calendarId, 'a', "SUMMARY:Buy milk\r\nCATEGORIES:Typo,Kept");
+		$this->runner()->run(self::UID);
+		$this->editTask($this->calendarId, 'a', "SUMMARY:Buy milk\r\nCATEGORIES:Kept");
+		$this->runner()->run(self::UID);
+
+		$removed = $this->runner()->tidyTags(self::UID);
+
+		$this->assertSame(1, $removed);
+		$names = array_column($this->habitica->tags, 'name');
+		sort($names);
+		$this->assertSame(['Kept', 'Tasks', 'Unused but mine'], $names);
 	}
 
 	public function testConcurrentRunIsSkipped(): void {

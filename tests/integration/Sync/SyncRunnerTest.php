@@ -19,6 +19,7 @@ use OCP\IDBConnection;
 use OCP\IUserManager;
 use OCP\Lock\ILockingProvider;
 use OCP\Lock\LockedException;
+use OCP\Security\ISecureRandom;
 use OCP\Server;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -104,6 +105,7 @@ class SyncRunnerTest extends TestCase {
 			$locking ?? Server::get(ILockingProvider::class),
 			Server::get(IConfig::class),
 			$time,
+			Server::get(ISecureRandom::class),
 			$this->createMock(LoggerInterface::class),
 		);
 	}
@@ -180,6 +182,102 @@ class SyncRunnerTest extends TestCase {
 		$this->habitica->failingTitles = [];
 		$retry = $this->runner()->run(self::UID);
 		$this->assertSame(1, $retry->createdInHabitica, 'the failed task is tried again next time');
+	}
+
+	private function syncSecondList(): int {
+		$calendarId = $this->createCalendar('work');
+		$list = new SyncedList();
+		$list->setUserId(self::UID);
+		$list->setCalendarId($calendarId);
+		$list->setListTagId('work-tag');
+		$list->setListTagName('Work');
+		$list->setIsDefault(false);
+		$list->setCreatedAt(2);
+		$this->syncedLists->insert($list);
+		return $calendarId;
+	}
+
+	/**
+	 * @return list<string>
+	 */
+	private function taskTitles(int $calendarId): array {
+		$titles = array_map(fn ($task) => $task->fields->title, (new TaskListStore(Server::get(ContainerInterface::class)))->tasks($calendarId));
+		sort($titles);
+		return $titles;
+	}
+
+	public function testUntaggedTodoBecomesATaskInTheDefaultList(): void {
+		$this->habitica->todos['h1'] = ['id' => 'h1', 'text' => 'Water plants', 'notes' => 'Balcony too', 'tags' => []];
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(1, $result->createdInNextcloud);
+		$tasks = (new TaskListStore(Server::get(ContainerInterface::class)))->tasks($this->calendarId);
+		$this->assertCount(1, $tasks);
+		$this->assertSame('Water plants', $tasks[0]->fields->title);
+		$this->assertSame('Balcony too', $tasks[0]->fields->notes);
+		$this->assertTrue($tasks[0]->isOpen());
+		$this->assertSame('h1', $this->links->findForUser(self::UID)[0]->getHabiticaId());
+	}
+
+	public function testListTagPlacesTheTask(): void {
+		$work = $this->syncSecondList();
+		$this->habitica->todos['h1'] = ['id' => 'h1', 'text' => 'Report', 'tags' => ['unrelated', 'work-tag']];
+		$this->habitica->todos['h2'] = ['id' => 'h2', 'text' => 'Laundry', 'tags' => ['unrelated']];
+
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(['Report'], $this->taskTitles($work));
+		$this->assertSame(['Laundry'], $this->taskTitles($this->calendarId));
+	}
+
+	public function testRetaggingMovesTheTask(): void {
+		$work = $this->syncSecondList();
+		$this->habitica->todos['h1'] = ['id' => 'h1', 'text' => 'Report', 'tags' => ['list-tag']];
+		$this->runner()->run(self::UID);
+		$this->assertSame(['Report'], $this->taskTitles($this->calendarId));
+
+		$this->habitica->todos['h1']['tags'] = ['work-tag'];
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(1, $result->moved);
+		$this->assertSame([], $this->taskTitles($this->calendarId));
+		$this->assertSame(['Report'], $this->taskTitles($work));
+		$this->assertSame($work, $this->links->findForUser(self::UID)[0]->getCalendarId());
+		$this->assertSame(0, $this->runner()->run(self::UID)->moved, 'nothing moves once it is in place');
+	}
+
+	public function testRemovingTheListTagLeavesTheTaskWhereItIs(): void {
+		$work = $this->syncSecondList();
+		$this->habitica->todos['h1'] = ['id' => 'h1', 'text' => 'Report', 'tags' => ['work-tag']];
+		$this->runner()->run(self::UID);
+
+		$this->habitica->todos['h1']['tags'] = [];
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(0, $result->moved);
+		$this->assertSame(['Report'], $this->taskTitles($work));
+	}
+
+	public function testTodosAreImportedOnlyOnce(): void {
+		$this->habitica->todos['h1'] = ['id' => 'h1', 'text' => 'Water plants', 'tags' => []];
+
+		$this->runner()->run(self::UID);
+		$second = $this->runner()->run(self::UID);
+
+		$this->assertSame(0, $second->createdInNextcloud);
+		$this->assertSame(0, $second->createdInHabitica, 'the imported task is not sent back');
+		$this->assertCount(1, $this->habitica->todos);
+		$this->assertSame(['Water plants'], $this->taskTitles($this->calendarId));
+	}
+
+	public function testUnlinkedTodoCreatedForATaskIsNotImported(): void {
+		$this->habitica->todos['h1'] = ['id' => 'h1', 'text' => 'Gone', 'alias' => TaskMapper::alias('deleted-task'), 'tags' => ['list-tag']];
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(0, $result->createdInNextcloud);
+		$this->assertSame([], $this->taskTitles($this->calendarId));
 	}
 
 	public function testConcurrentRunIsSkipped(): void {

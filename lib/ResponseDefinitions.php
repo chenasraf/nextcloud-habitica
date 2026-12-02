@@ -33,6 +33,8 @@ namespace OCA\Habitica;
  * @psalm-type HabiticaSyncResult = array{
  *   ran: bool,
  *   created_in_habitica: int,
+ *   created_in_nextcloud: int,
+ *   moved: int,
  *   linked: int,
  *   failed: int,
  *   errors: list<string>,

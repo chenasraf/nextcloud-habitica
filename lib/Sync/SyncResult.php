@@ -12,6 +12,8 @@ namespace OCA\Habitica\Sync;
  */
 final class SyncResult {
 	public int $createdInHabitica = 0;
+	public int $createdInNextcloud = 0;
+	public int $moved = 0;
 	public int $linked = 0;
 	public int $failed = 0;
 	/** @var list<string> */
@@ -32,12 +34,14 @@ final class SyncResult {
 	}
 
 	/**
-	 * @return array{ran: bool, created_in_habitica: int, linked: int, failed: int, errors: list<string>}
+	 * @return array{ran: bool, created_in_habitica: int, created_in_nextcloud: int, moved: int, linked: int, failed: int, errors: list<string>}
 	 */
 	public function toArray(): array {
 		return [
 			'ran' => $this->ran,
 			'created_in_habitica' => $this->createdInHabitica,
+			'created_in_nextcloud' => $this->createdInNextcloud,
+			'moved' => $this->moved,
 			'linked' => $this->linked,
 			'failed' => $this->failed,
 			'errors' => $this->errors,

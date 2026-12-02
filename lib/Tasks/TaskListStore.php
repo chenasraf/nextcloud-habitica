@@ -131,6 +131,28 @@ class TaskListStore {
 		return $tasks;
 	}
 
+	public function createTask(int $calendarId, string $objectUri, string $ics): void {
+		$this->backend()->createCalendarObject($calendarId, $objectUri, $ics);
+	}
+
+	/**
+	 * Move a task to another task list under the same name. Creating the copy and removing the
+	 * original works the same on every supported server, unlike the backend's own move.
+	 *
+	 * @return bool Whether the task was moved; false when it no longer exists or the name is taken
+	 */
+	public function moveTask(int $fromCalendarId, int $toCalendarId, string $objectUri): bool {
+		$backend = $this->backend();
+		$object = $backend->getCalendarObject($fromCalendarId, $objectUri);
+		$data = self::str(is_array($object) ? ($object['calendardata'] ?? null) : null);
+		if ($data === null || $backend->getCalendarObject($toCalendarId, $objectUri) !== null) {
+			return false;
+		}
+		$backend->createCalendarObject($toCalendarId, $objectUri, $data);
+		$backend->deleteCalendarObject($fromCalendarId, $objectUri, CalDavBackend::CALENDAR_TYPE_CALENDAR, true);
+		return true;
+	}
+
 	/**
 	 * @return int The new task list's ID
 	 */

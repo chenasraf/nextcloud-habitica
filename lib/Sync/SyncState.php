@@ -1,0 +1,90 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: Chen Asraf <contact@casraf.dev>
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Habitica\Sync;
+
+use OCA\Habitica\Db\Link;
+use OCA\Habitica\Db\SyncedList;
+use OCA\Habitica\Util\Json;
+
+/**
+ * Both sides of one user's sync as loaded at the start of a pass, with lookups by every key the
+ * pass needs.
+ */
+final class SyncState {
+	/** @var array<string, Link> by "calendarId/objectUri" */
+	private array $linksByTask = [];
+	/** @var array<string, Link> by Habitica ID */
+	private array $linksByTodo = [];
+	/** @var array<string, string> Habitica ID by alias */
+	private array $aliases = [];
+
+	/**
+	 * @param list<SyncedList> $lists
+	 * @param array<array-key, array<array-key, mixed>> $todos Open To-Dos by Habitica ID
+	 * @param list<Link> $links
+	 */
+	public function __construct(
+		public readonly array $lists,
+		public readonly array $todos,
+		array $links,
+	) {
+		foreach ($links as $link) {
+			$this->addLink($link);
+		}
+		foreach ($todos as $id => $todo) {
+			$alias = Json::stringAt($todo, 'alias');
+			if ($alias !== null) {
+				$this->aliases[$alias] = (string)$id;
+			}
+		}
+	}
+
+	public function addLink(Link $link): void {
+		$this->linksByTask[$link->getCalendarId() . '/' . $link->getObjectUri()] = $link;
+		$this->linksByTodo[$link->getHabiticaId()] = $link;
+	}
+
+	public function linkForTask(int $calendarId, string $objectUri): ?Link {
+		return $this->linksByTask[$calendarId . '/' . $objectUri] ?? null;
+	}
+
+	public function linkForTodo(string|int $habiticaId): ?Link {
+		return $this->linksByTodo[(string)$habiticaId] ?? null;
+	}
+
+	/**
+	 * @return array<array-key, mixed>|null
+	 */
+	public function todoByAlias(string $alias): ?array {
+		$id = $this->aliases[$alias] ?? null;
+		return $id !== null ? ($this->todos[$id] ?? null) : null;
+	}
+
+	/**
+	 * The first Synced List, in the user's order, whose List Tag is among these tags.
+	 *
+	 * @param list<string> $tagIds
+	 */
+	public function listForTags(array $tagIds): ?SyncedList {
+		foreach ($this->lists as $list) {
+			if ($list->getListTagId() !== null && in_array($list->getListTagId(), $tagIds, true)) {
+				return $list;
+			}
+		}
+		return null;
+	}
+
+	public function defaultList(): ?SyncedList {
+		foreach ($this->lists as $list) {
+			if ($list->isDefault()) {
+				return $list;
+			}
+		}
+		return $this->lists[0] ?? null;
+	}
+}

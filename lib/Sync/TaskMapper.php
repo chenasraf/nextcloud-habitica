@@ -77,11 +77,37 @@ final class TaskMapper {
 	}
 
 	/**
+	 * A new VTODO for a Habitica To-Do.
+	 */
+	public static function newVTodo(TaskFields $fields, string $uid, \DateTimeInterface $now): string {
+		$calendar = new VCalendar([
+			'PRODID' => '-//Nextcloud//Habitica//EN',
+		]);
+		$properties = [
+			'UID' => $uid,
+			'DTSTAMP' => $now,
+			'CREATED' => $now,
+			'LAST-MODIFIED' => $now,
+			'SUMMARY' => $fields->title,
+			'STATUS' => 'NEEDS-ACTION',
+		];
+		if ($fields->notes !== '') {
+			$properties['DESCRIPTION'] = $fields->notes;
+		}
+		$calendar->add('VTODO', $properties);
+		return $calendar->serialize();
+	}
+
+	/**
 	 * A stable Habitica alias for a task, so a To-Do created for it can be found again even if
 	 * recording its Link failed.
 	 */
 	public static function alias(string $taskUid): string {
 		return self::ALIAS_PREFIX . hash('xxh128', $taskUid);
+	}
+
+	public static function isOwnAlias(string $alias): bool {
+		return str_starts_with($alias, self::ALIAS_PREFIX);
 	}
 
 	/**

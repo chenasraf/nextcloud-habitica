@@ -97,6 +97,8 @@
                 "required": [
                     "ran",
                     "created_in_habitica",
+                    "created_in_nextcloud",
+                    "moved",
                     "linked",
                     "failed",
                     "errors"
@@ -106,6 +108,14 @@
                         "type": "boolean"
                     },
                     "created_in_habitica": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "created_in_nextcloud": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "moved": {
                         "type": "integer",
                         "format": "int64"
                     },

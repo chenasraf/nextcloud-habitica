@@ -77,6 +77,8 @@ export interface SyncStatus {
 export interface SyncResult {
   ran: boolean
   created_in_habitica: number
+  created_in_nextcloud: number
+  moved: number
   linked: number
   failed: number
   errors: string[]
@@ -194,6 +196,26 @@ export default defineComponent({
             'Added %n task to Habitica.',
             'Added %n tasks to Habitica.',
             result.created_in_habitica,
+          ),
+        )
+      }
+      if (result.created_in_nextcloud > 0) {
+        parts.push(
+          n(
+            'habitica',
+            'Added %n To-Do from Habitica to your tasks.',
+            'Added %n To-Dos from Habitica to your tasks.',
+            result.created_in_nextcloud,
+          ),
+        )
+      }
+      if (result.moved > 0) {
+        parts.push(
+          n(
+            'habitica',
+            'Moved %n task to the list its Habitica tag names.',
+            'Moved %n tasks to the lists their Habitica tags name.',
+            result.moved,
           ),
         )
       }

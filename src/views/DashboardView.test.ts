@@ -18,7 +18,16 @@ const connected: SyncStatus = {
 }
 
 function result(overrides: Partial<SyncResult> = {}): SyncResult {
-  return { ran: true, created_in_habitica: 0, linked: 0, failed: 0, errors: [], ...overrides }
+  return {
+    ran: true,
+    created_in_habitica: 0,
+    created_in_nextcloud: 0,
+    moved: 0,
+    linked: 0,
+    failed: 0,
+    errors: [],
+    ...overrides,
+  }
 }
 
 async function mountWith(status: SyncStatus) {
@@ -63,6 +72,19 @@ describe('DashboardView', () => {
 
     expect(ocs.post).toHaveBeenCalledWith('/sync')
     expect(wrapper.text()).toContain('Added 3 tasks to Habitica.')
+  })
+
+  it('reports To-Dos added to the task lists and tasks moved between lists', async () => {
+    const wrapper = await mountWith(connected)
+    ocs.post.mockResolvedValue({
+      data: { result: result({ created_in_nextcloud: 2, moved: 1 }), status: connected },
+    })
+
+    await (wrapper.vm as unknown as { syncNow: () => Promise<void> }).syncNow()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Added 2 To-Dos from Habitica to your tasks.')
+    expect(wrapper.text()).toContain('Moved 1 task to the list its Habitica tag names.')
   })
 
   it('says so when everything is already in sync', async () => {

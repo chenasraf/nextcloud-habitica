@@ -10,6 +10,7 @@ namespace OCA\Habitica\Sync;
 use OCA\Habitica\AppInfo\Application;
 use OCA\Habitica\Db\Link;
 use OCA\Habitica\Db\LinkMapper;
+use OCA\Habitica\Db\SyncedList;
 use OCA\Habitica\Db\SyncedListMapper;
 use OCA\Habitica\Habitica\Credentials;
 use OCA\Habitica\Habitica\HabiticaClient;
@@ -17,18 +18,18 @@ use OCA\Habitica\Habitica\HabiticaException;
 use OCA\Habitica\Habitica\InvalidCredentialsException;
 use OCA\Habitica\Service\CredentialStore;
 use OCA\Habitica\Service\NotConnectedException;
-use OCA\Habitica\Tasks\NextcloudTask;
 use OCA\Habitica\Tasks\TaskListStore;
 use OCA\Habitica\Util\Json;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IConfig;
 use OCP\Lock\ILockingProvider;
 use OCP\Lock\LockedException;
+use OCP\Security\ISecureRandom;
 use Psr\Log\LoggerInterface;
 
 /**
- * Runs one sync pass for one user: loads both sides, links what belongs together and creates what
- * is missing.
+ * Runs one sync pass for one user: loads both sides, links what belongs together, creates what is
+ * missing on either side and keeps each task in the Synced List its To-Do's List Tag names.
  */
 class SyncRunner {
 	private const KEY_LAST_SYNC = 'last_sync_at';
@@ -42,6 +43,7 @@ class SyncRunner {
 		private ILockingProvider $locking,
 		private IConfig $config,
 		private ITimeFactory $timeFactory,
+		private ISecureRandom $random,
 		private LoggerInterface $logger,
 	) {
 	}
@@ -82,21 +84,26 @@ class SyncRunner {
 			return $result;
 		}
 
-		$todosByAlias = [];
+		$todos = [];
 		foreach ($this->habitica->listTodos($credentials) as $todo) {
-			$alias = Json::stringAt($todo, 'alias');
 			$id = Json::stringAt($todo, 'id');
-			if ($alias !== null && $id !== null) {
-				$todosByAlias[$alias] = $todo;
+			if ($id !== null) {
+				$todos[$id] = $todo;
 			}
 		}
 
-		$linked = [];
-		foreach ($this->links->findForUser($uid) as $link) {
-			$linked[$link->getCalendarId() . '/' . $link->getObjectUri()] = true;
-		}
+		$state = new SyncState($lists, $todos, $this->links->findForUser($uid));
+		$this->pushNewTasks($uid, $credentials, $state, $result);
+		$this->pullTodos($uid, $state, $result);
 
-		foreach ($lists as $list) {
+		return $result;
+	}
+
+	/**
+	 * Every open task without a Link gets a To-Do, tagged with its Synced List's List Tag.
+	 */
+	private function pushNewTasks(string $uid, Credentials $credentials, SyncState $state, SyncResult $result): void {
+		foreach ($state->lists as $list) {
 			$listTagId = $list->getListTagId();
 			if ($listTagId === null) {
 				continue;
@@ -105,13 +112,13 @@ class SyncRunner {
 				if (!$task->isOpen() || $task->isSubtask() || $task->fields->title === '') {
 					continue;
 				}
-				if (isset($linked[$task->calendarId . '/' . $task->objectUri])) {
+				if ($state->linkForTask($task->calendarId, $task->objectUri) !== null) {
 					continue;
 				}
 
-				$existing = $todosByAlias[TaskMapper::alias($task->uid)] ?? null;
+				$existing = $state->todoByAlias(TaskMapper::alias($task->uid));
 				if ($existing !== null) {
-					$this->link($uid, $task, Json::stringAt($existing, 'id') ?? '', TaskMapper::todoFields($existing));
+					$state->addLink($this->link($uid, $task->calendarId, $task->objectUri, $task->uid, Json::stringAt($existing, 'id') ?? '', $task->fields));
 					$result->linked++;
 					continue;
 				}
@@ -125,26 +132,93 @@ class SyncRunner {
 					$result->fail($task->fields->title . ': ' . $e->getMessage());
 					continue;
 				}
-				$this->link($uid, $task, Json::stringAt($created, 'id') ?? '', $task->fields);
+				$state->addLink($this->link($uid, $task->calendarId, $task->objectUri, $task->uid, Json::stringAt($created, 'id') ?? '', $task->fields));
 				$result->createdInHabitica++;
 			}
 		}
-
-		return $result;
 	}
 
-	private function link(string $uid, NextcloudTask $task, string $habiticaId, TaskFields $fields): void {
+	/**
+	 * Every open To-Do without a Link gets a task in the Synced List its List Tag names, or in the
+	 * Default List. A linked task whose To-Do now carries another Synced List's List Tag moves there.
+	 */
+	private function pullTodos(string $uid, SyncState $state, SyncResult $result): void {
+		foreach ($state->todos as $habiticaId => $todo) {
+			$taggedList = $state->listForTags(self::tags($todo));
+			$link = $state->linkForTodo($habiticaId);
+
+			if ($link !== null) {
+				if ($taggedList !== null && $taggedList->getCalendarId() !== $link->getCalendarId()) {
+					$this->move($link, $taggedList, $result);
+				}
+				continue;
+			}
+
+			// A To-Do created for a task carries our alias; without a Link its task is gone or no
+			// longer synced, so it must not come back as a new task.
+			$alias = Json::stringAt($todo, 'alias');
+			if ($alias !== null && TaskMapper::isOwnAlias($alias)) {
+				continue;
+			}
+
+			$fields = TaskMapper::todoFields($todo);
+			$target = $taggedList ?? $state->defaultList();
+			if ($target === null || $fields->title === '') {
+				continue;
+			}
+
+			$taskUid = $this->random->generate(32, ISecureRandom::CHAR_LOWER . ISecureRandom::CHAR_DIGITS);
+			$objectUri = $taskUid . '.ics';
+			$now = \DateTimeImmutable::createFromFormat('U', (string)$this->timeFactory->getTime()) ?: new \DateTimeImmutable();
+			try {
+				$this->taskLists->createTask($target->getCalendarId(), $objectUri, TaskMapper::newVTodo($fields, $taskUid, $now));
+			} catch (\Exception $e) {
+				$this->logger->warning('Could not create a task for a Habitica To-Do', ['uid' => $uid, 'exception' => $e]);
+				$result->fail($fields->title . ': ' . $e->getMessage());
+				continue;
+			}
+			$state->addLink($this->link($uid, $target->getCalendarId(), $objectUri, $taskUid, (string)$habiticaId, $fields));
+			$result->createdInNextcloud++;
+		}
+	}
+
+	private function move(Link $link, SyncedList $target, SyncResult $result): void {
+		if (!$this->taskLists->moveTask($link->getCalendarId(), $target->getCalendarId(), $link->getObjectUri())) {
+			return;
+		}
+		$link->setCalendarId($target->getCalendarId());
+		$link->setSyncedAt($this->timeFactory->getTime());
+		$this->links->update($link);
+		$result->moved++;
+	}
+
+	/**
+	 * @param array<array-key, mixed> $todo
+	 * @return list<string>
+	 */
+	private static function tags(array $todo): array {
+		$tags = [];
+		/** @psalm-suppress MixedAssignment */
+		foreach (Json::asArray($todo['tags'] ?? null) as $tag) {
+			if (is_string($tag)) {
+				$tags[] = $tag;
+			}
+		}
+		return $tags;
+	}
+
+	private function link(string $uid, int $calendarId, string $objectUri, string $taskUid, string $habiticaId, TaskFields $fields): Link {
 		$now = $this->timeFactory->getTime();
 		$link = new Link();
 		$link->setUserId($uid);
-		$link->setCalendarId($task->calendarId);
-		$link->setObjectUri($task->objectUri);
-		$link->setTaskUid($task->uid);
+		$link->setCalendarId($calendarId);
+		$link->setObjectUri($objectUri);
+		$link->setTaskUid($taskUid);
 		$link->setHabiticaId($habiticaId);
 		$link->setHabiticaType(Link::TYPE_TODO);
 		$link->setBaselineHashes($fields->hashes());
 		$link->setSyncedAt($now);
 		$link->setCreatedAt($now);
-		$this->links->insert($link);
+		return $this->links->insert($link);
 	}
 }

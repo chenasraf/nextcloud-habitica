@@ -90,6 +90,18 @@ class TaskMapperTest extends TestCase {
 		$this->assertNotSame(TaskMapper::alias('abc'), TaskMapper::alias('abd'));
 	}
 
+	public function testNewVTodoReadsBackAsAnOpenTask(): void {
+		$ics = TaskMapper::newVTodo(new TaskFields('Water plants', "Balcony, too\nAnd the kitchen"), 'uid-1', new \DateTimeImmutable('@1800000000'));
+
+		$task = TaskMapper::fromVTodo(3, 'uid-1.ics', $ics, 0);
+
+		$this->assertNotNull($task);
+		$this->assertSame('uid-1', $task->uid);
+		$this->assertEquals(new TaskFields('Water plants', "Balcony, too\nAnd the kitchen"), $task->fields);
+		$this->assertTrue($task->isOpen());
+		$this->assertStringNotContainsString('DESCRIPTION', TaskMapper::newVTodo(new TaskFields('x'), 'u', new \DateTimeImmutable()));
+	}
+
 	public function testTodoFields(): void {
 		$this->assertEquals(new TaskFields('Buy milk', 'note'), TaskMapper::todoFields(['text' => 'Buy milk', 'notes' => 'note']));
 		$this->assertEquals(new TaskFields('', ''), TaskMapper::todoFields(['text' => null]));

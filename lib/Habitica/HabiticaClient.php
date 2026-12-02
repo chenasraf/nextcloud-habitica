@@ -34,6 +34,8 @@ class HabiticaClient {
 
 	private ICache $cache;
 	private bool $impatient = false;
+	private int $spacing = 0;
+	private ?int $lastRequestAt = null;
 
 	public function __construct(
 		private IClientService $clientService,
@@ -53,6 +55,16 @@ class HabiticaClient {
 		$client = clone $this;
 		$client->impatient = true;
 		return $client;
+	}
+
+	/**
+	 * Leave at least this many seconds between requests, as Habitica asks of background scripts;
+	 * 0 sends them as fast as the rate limit allows. The container shares one client, so this
+	 * applies to every service using it until it is changed back.
+	 */
+	public function spaceRequests(int $seconds): void {
+		$this->spacing = $seconds;
+		$this->lastRequestAt = null;
 	}
 
 	/**
@@ -317,17 +329,20 @@ class HabiticaClient {
 		$lastError = null;
 		$attempts = $this->impatient ? 1 : self::MAX_ATTEMPTS;
 		for ($attempt = 1; $attempt <= $attempts; $attempt++) {
+			$this->waitForSpacing();
 			$this->waitForRateLimit($credentials->userId);
 
 			try {
 				$response = $this->clientService->newClient()->request($method, self::BASE_URL . $path, $options);
 			} catch (\Exception $e) {
+				$this->lastRequestAt = $this->timeFactory->getTime();
 				$this->logger->warning('Habitica request failed', ['path' => $path, 'attempt' => $attempt, 'exception' => $e]);
 				$lastError = new HabiticaException('Habitica could not be reached', 0, $e);
 				$this->backOff($attempt);
 				continue;
 			}
 
+			$this->lastRequestAt = $this->timeFactory->getTime();
 			$this->recordRateLimit($credentials->userId, $response);
 			$status = $response->getStatusCode();
 			$decoded = $this->decode($response);
@@ -356,6 +371,16 @@ class HabiticaClient {
 		}
 
 		throw $lastError ?? new HabiticaException('Habitica could not be reached', 0);
+	}
+
+	private function waitForSpacing(): void {
+		if ($this->impatient || $this->spacing <= 0 || $this->lastRequestAt === null) {
+			return;
+		}
+		$wait = $this->lastRequestAt + $this->spacing - $this->timeFactory->getTime();
+		if ($wait > 0) {
+			$this->sleeper->sleep($wait);
+		}
 	}
 
 	/**

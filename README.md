@@ -99,8 +99,11 @@ task lists.
   seconds. Habitica has to be able to reach your server for that: a server on a home network, behind
   NAT or a VPN can't receive webhooks. Background jobs build the webhook address from
   `overwrite.cli.url` in `config.php`, so set it to the public address of your Nextcloud.
-- **Without a working webhook**, a background sync every 20 minutes picks changes up. It also
-  catches anything a webhook missed and registers the webhook again if it disappears.
+- **Without a working webhook**, a background sync picks changes up about every 20 minutes. It also
+  catches anything a webhook missed and registers the webhook again if it disappears. Habitica asks
+  background tools to leave 30 seconds between requests, so this sync takes a few minutes per
+  account and visits accounts one after another: on a server with many connected accounts, each one
+  is visited less often.
 
 The dashboard shows which of these applies to you.
 
@@ -110,7 +113,8 @@ The dashboard shows which of these applies to you.
 - Due dates sync as days, and times travel through reminders.
 - Start dates, locations, links, attachments, progress and other task properties stay in Nextcloud.
 - Subtasks below the first level are kept in the To-Do's notes, read-only on the Habitica side.
-- Habitica allows 30 requests a minute, so the first sync of a large list takes a few minutes.
+- Habitica limits how many requests an account can make in a short time, so the first sync of a
+  large list can take a few minutes.
 - The first sync matches existing tasks and To-Dos by title. Check the review before starting it if
   you have several with the same name.
 

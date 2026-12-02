@@ -185,6 +185,20 @@ class HabiticaClientTest extends TestCase {
 		$this->assertSame([], $this->sleeps);
 	}
 
+	public function testSpacedRequestsWaitBetweenCallsUntilSpacingIsTurnedOff(): void {
+		$this->http->method('request')->willReturn($this->response(200, ['success' => true, 'data' => 'ok']));
+
+		$this->client->spaceRequests(30);
+		$this->client->request($this->credentials, 'GET', 'user');
+		$this->client->request($this->credentials, 'GET', 'user');
+		$this->client->request($this->credentials, 'GET', 'user');
+		$this->assertSame([30, 30], $this->sleeps, 'the first request goes out at once');
+
+		$this->client->spaceRequests(0);
+		$this->client->request($this->credentials, 'GET', 'user');
+		$this->assertSame([30, 30], $this->sleeps);
+	}
+
 	public function testClientThatDoesNotWaitGivesUpRightAway(): void {
 		$reset = gmdate('D M d Y H:i:s \G\M\TO', self::NOW + 20);
 		$this->http->method('request')->willReturnOnConsecutiveCalls(

@@ -94,6 +94,9 @@ export interface SyncResult {
   updated_in_habitica: number
   updated_in_nextcloud: number
   completed_in_habitica: number
+  deleted_in_habitica: number
+  deleted_in_nextcloud: number
+  unlinked: number
   linked: number
   failed: number
   errors: string[]
@@ -272,6 +275,26 @@ export default defineComponent({
             'Updated %n task with changes from Habitica.',
             'Updated %n tasks with changes from Habitica.',
             result.updated_in_nextcloud,
+          ),
+        )
+      }
+      if (result.deleted_in_habitica > 0) {
+        parts.push(
+          n(
+            'habitica',
+            'Removed %n To-Do from Habitica whose task you deleted.',
+            'Removed %n To-Dos from Habitica whose tasks you deleted.',
+            result.deleted_in_habitica,
+          ),
+        )
+      }
+      if (result.deleted_in_nextcloud > 0) {
+        parts.push(
+          n(
+            'habitica',
+            'Moved %n task to the trash because its To-Do was deleted in Habitica.',
+            'Moved %n tasks to the trash because their To-Dos were deleted in Habitica.',
+            result.deleted_in_nextcloud,
           ),
         )
       }

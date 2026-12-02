@@ -27,6 +27,9 @@ function result(overrides: Partial<SyncResult> = {}): SyncResult {
     updated_in_habitica: 0,
     updated_in_nextcloud: 0,
     completed_in_habitica: 0,
+    deleted_in_habitica: 0,
+    deleted_in_nextcloud: 0,
+    unlinked: 0,
     linked: 0,
     failed: 0,
     errors: [],
@@ -117,6 +120,24 @@ describe('DashboardView', () => {
     expect(wrapper.text()).toContain('Completed 2 To-Dos in Habitica.')
     expect(wrapper.text()).toContain('Updated 1 To-Do in Habitica.')
     expect(wrapper.text()).toContain('Updated 1 task with changes from Habitica.')
+  })
+
+  it('reports deletions on both sides', async () => {
+    const wrapper = await mountWith(connected)
+    ocs.post.mockResolvedValue({
+      data: {
+        result: result({ deleted_in_habitica: 1, deleted_in_nextcloud: 2 }),
+        status: connected,
+      },
+    })
+
+    await (wrapper.vm as unknown as { syncNow: () => Promise<void> }).syncNow()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Removed 1 To-Do from Habitica whose task you deleted.')
+    expect(wrapper.text()).toContain(
+      'Moved 2 tasks to the trash because their To-Dos were deleted in Habitica.',
+    )
   })
 
   it('says so when everything is already in sync', async () => {

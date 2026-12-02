@@ -44,8 +44,22 @@ class FakeHabiticaClient extends HabiticaClient {
 	public array $updates = [];
 	public string $now = '2027-01-15T08:00:00.000Z';
 
+	/** @var array<string, array<string, mixed>> Completed To-Dos Habitica no longer lists but still has */
+	public array $archived = [];
+	/** @var list<string> IDs of To-Dos deleted */
+	public array $deleted = [];
+
 	public function listCompletedTodos(Credentials $credentials): array {
 		return array_values($this->completed);
+	}
+
+	public function getTodo(Credentials $credentials, string $todoId): ?array {
+		return $this->todos[$todoId] ?? $this->completed[$todoId] ?? $this->archived[$todoId] ?? null;
+	}
+
+	public function deleteTodo(Credentials $credentials, string $todoId): void {
+		$this->deleted[] = $todoId;
+		unset($this->todos[$todoId], $this->completed[$todoId], $this->archived[$todoId]);
 	}
 
 	public function updateTodo(Credentials $credentials, string $todoId, array $changes): void {

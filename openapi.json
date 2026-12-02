@@ -157,6 +157,9 @@
                     "updated_in_habitica",
                     "updated_in_nextcloud",
                     "completed_in_habitica",
+                    "deleted_in_habitica",
+                    "deleted_in_nextcloud",
+                    "unlinked",
                     "linked",
                     "failed",
                     "errors"
@@ -186,6 +189,18 @@
                         "format": "int64"
                     },
                     "completed_in_habitica": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "deleted_in_habitica": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "deleted_in_nextcloud": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "unlinked": {
                         "type": "integer",
                         "format": "int64"
                     },

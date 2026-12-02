@@ -145,6 +145,23 @@ class TaskListStore {
 	}
 
 	/**
+	 * Move a task to the calendar trash, where the user can still restore it.
+	 */
+	public function trashTask(int $calendarId, string $objectUri): void {
+		if ($this->backend()->getCalendarObject($calendarId, $objectUri) !== null) {
+			$this->backend()->deleteCalendarObject($calendarId, $objectUri);
+		}
+	}
+
+	/**
+	 * Whether the task list still exists outside the trash.
+	 */
+	public function exists(int $calendarId): bool {
+		$calendar = $this->backend()->getCalendarById($calendarId);
+		return is_array($calendar) && empty($calendar[self::PROP_DELETED_AT]);
+	}
+
+	/**
 	 * Move a task to another task list under the same name. Creating the copy and removing the
 	 * original works the same on every supported server, unlike the backend's own move.
 	 *

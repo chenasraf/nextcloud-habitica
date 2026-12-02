@@ -22,6 +22,10 @@ final class SyncState {
 	private array $linksByTodo = [];
 	/** @var array<string, string> Habitica ID by alias */
 	private array $aliases = [];
+	/** @var list<Link> Links as loaded, before this pass added any */
+	private array $existingLinks;
+	/** @var array<int, true> Links changed during the pass, by object ID */
+	private array $touched = [];
 
 	/**
 	 * @param list<SyncedList> $lists Every Synced List, including those still waiting for their First Sync
@@ -33,6 +37,7 @@ final class SyncState {
 		public readonly array $todos,
 		array $links,
 	) {
+		$this->existingLinks = $links;
 		foreach ($links as $link) {
 			$this->addLink($link);
 		}
@@ -50,10 +55,21 @@ final class SyncState {
 	}
 
 	/**
+	 * Links that existed when the pass started. Links made during the pass pair items the pass
+	 * already wrote, and the task snapshot taken at its start doesn't hold the tasks it created.
+	 *
 	 * @return list<Link>
 	 */
-	public function links(): array {
-		return array_values($this->linksByTodo);
+	public function existingLinks(): array {
+		return array_values(array_filter($this->existingLinks, fn (Link $link): bool => !isset($this->touched[spl_object_id($link)])));
+	}
+
+	/**
+	 * Leave the Link out of the rest of the pass, e.g. because its task just moved to another list
+	 * and the snapshot no longer shows it where the Link points.
+	 */
+	public function touch(Link $link): void {
+		$this->touched[spl_object_id($link)] = true;
 	}
 
 	public function linkForTask(int $calendarId, string $objectUri): ?Link {
@@ -100,5 +116,17 @@ final class SyncState {
 	 */
 	public function isActive(SyncedList $list): bool {
 		return $list->getFirstSyncedAt() !== null;
+	}
+
+	/**
+	 * Whether the task list is a Synced List whose First Sync is done.
+	 */
+	public function isActiveCalendar(int $calendarId): bool {
+		foreach ($this->lists as $list) {
+			if ($list->getCalendarId() === $calendarId) {
+				return $this->isActive($list);
+			}
+		}
+		return false;
 	}
 }

@@ -97,6 +97,34 @@ class HabiticaClient {
 	}
 
 	/**
+	 * @return array<array-key, mixed>|null The To-Do, or null when Habitica has no such task
+	 * @throws HabiticaException
+	 */
+	public function getTodo(Credentials $credentials, string $todoId): ?array {
+		try {
+			return Json::asArray($this->request($credentials, 'GET', 'tasks/' . rawurlencode($todoId)));
+		} catch (HabiticaException $e) {
+			if ($e->getCode() === 404) {
+				return null;
+			}
+			throw $e;
+		}
+	}
+
+	/**
+	 * @throws HabiticaException
+	 */
+	public function deleteTodo(Credentials $credentials, string $todoId): void {
+		try {
+			$this->request($credentials, 'DELETE', 'tasks/' . rawurlencode($todoId));
+		} catch (HabiticaException $e) {
+			if ($e->getCode() !== 404) {
+				throw $e;
+			}
+		}
+	}
+
+	/**
 	 * @param array<string, mixed> $changes
 	 * @throws HabiticaException
 	 */

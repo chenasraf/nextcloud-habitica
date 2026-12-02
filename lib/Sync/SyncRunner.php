@@ -167,7 +167,8 @@ class SyncRunner {
 
 	/**
 	 * Bring every linked pair in step, field by field (ADR 0003). Completing a task scores its
-	 * To-Do; completing a To-Do completes its task.
+	 * To-Do; completing a To-Do completes its task. When one side of a pair is gone, the deletion
+	 * rules of ADR 0004 apply.
 	 *
 	 * @param list<NextcloudTask> $tasks Every task in the active Synced Lists
 	 */
@@ -177,18 +178,47 @@ class SyncRunner {
 			$byKey[$task->calendarId . '/' . $task->objectUri] = $task;
 		}
 
+		/** @var array<int, bool> $listExists */
+		$listExists = [];
 		$completed = null;
-		foreach ($state->links() as $link) {
-			$task = $byKey[$link->getCalendarId() . '/' . $link->getObjectUri()] ?? null;
-			if ($task === null || $task->cancelled || $task->isSubtask()) {
+		foreach ($state->existingLinks() as $link) {
+			$calendarId = $link->getCalendarId();
+			// Only a list that syncs and still exists can tell that one of its tasks was deleted;
+			// a list that was removed or stopped syncing must not take its To-Dos with it.
+			if (!$state->isActiveCalendar($calendarId)) {
 				continue;
 			}
+			$listExists[$calendarId] ??= $this->taskLists->exists($calendarId);
+			if (!$listExists[$calendarId]) {
+				continue;
+			}
+
+			$task = $byKey[$calendarId . '/' . $link->getObjectUri()] ?? null;
 			$todo = $state->todos[$link->getHabiticaId()] ?? null;
 			if ($todo === null) {
 				$completed ??= $this->completedTodos($credentials);
 				$todo = $completed[$link->getHabiticaId()] ?? null;
 			}
-			if ($todo === null) {
+
+			try {
+				if ($todo === null) {
+					// Habitica only lists recent completions, so ask for the To-Do itself before
+					// deciding it is gone.
+					$todo = $this->habitica->getTodo($credentials, $link->getHabiticaId());
+				}
+				if ($task === null || $todo === null) {
+					$this->applyDeletion($credentials, $link, $task, $todo, $result);
+					continue;
+				}
+			} catch (InvalidCredentialsException $e) {
+				throw $e;
+			} catch (\Exception $e) {
+				$this->logger->warning('Could not apply a deletion between a task and its To-Do', ['uid' => $uid, 'exception' => $e]);
+				$result->fail(($task?->fields->title ?? Json::stringAt($todo ?? [], 'text') ?? '') . ': ' . $e->getMessage());
+				continue;
+			}
+
+			if ($task->cancelled || $task->isSubtask()) {
 				continue;
 			}
 
@@ -218,6 +248,30 @@ class SyncRunner {
 				$this->links->update($link);
 			}
 		}
+	}
+
+	/**
+	 * One side of a linked pair is gone (ADR 0004). Deleting an open item deletes its counterpart;
+	 * when a completed one disappears — Habitica clears old completed To-Dos, people tidy finished
+	 * tasks away — only the Link goes, and the other side keeps its history.
+	 *
+	 * @param array<array-key, mixed>|null $todo
+	 * @throws HabiticaException
+	 */
+	private function applyDeletion(Credentials $credentials, Link $link, ?NextcloudTask $task, ?array $todo, SyncResult $result): void {
+		$baseline = $link->baselineHashes();
+		$wasCompleted = ($baseline[TaskFields::COMPLETED] ?? null) === (new TaskFields('', '', true))->hashes()[TaskFields::COMPLETED];
+
+		if ($task === null && $todo !== null && !$wasCompleted && !TaskMapper::todoFields($todo)->completed) {
+			$this->habitica->deleteTodo($credentials, $link->getHabiticaId());
+			$result->deletedInHabitica++;
+		} elseif ($todo === null && $task !== null && !$wasCompleted && !$task->fields->completed) {
+			$this->taskLists->trashTask($task->calendarId, $task->objectUri);
+			$result->deletedInNextcloud++;
+		}
+
+		$this->links->delete($link);
+		$result->unlinked++;
 	}
 
 	/**
@@ -344,6 +398,7 @@ class SyncRunner {
 
 			if ($link !== null) {
 				if ($taggedList !== null && $state->isActive($taggedList) && $taggedList->getCalendarId() !== $link->getCalendarId()) {
+					$state->touch($link);
 					$this->move($link, $taggedList, $result);
 				}
 				continue;

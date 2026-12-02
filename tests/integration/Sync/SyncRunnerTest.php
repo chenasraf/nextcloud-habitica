@@ -426,6 +426,127 @@ class SyncRunnerTest extends TestCase {
 		$this->assertSame('Buy soy milk', $this->habitica->todos[$id]['text']);
 	}
 
+	private function deleteTask(int $calendarId, string $uid): void {
+		$this->backend->deleteCalendarObject($calendarId, $uid . '.ics', CalDavBackend::CALENDAR_TYPE_CALENDAR, true);
+	}
+
+	public function testImportedTodoIsNotMistakenForADeletedTask(): void {
+		$this->habitica->todos['h1'] = ['id' => 'h1', 'text' => 'Water plants', 'tags' => []];
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(1, $result->createdInNextcloud);
+		$this->assertSame([], $this->habitica->deleted);
+		$this->assertSame(0, $this->runner()->run(self::UID)->unlinked);
+		$this->assertSame([], $this->habitica->deleted);
+	}
+
+	public function testMovedTaskIsNotMistakenForADeletedTask(): void {
+		$work = $this->syncSecondList();
+		$this->habitica->todos['h1'] = ['id' => 'h1', 'text' => 'Report', 'tags' => ['list-tag']];
+		$this->runner()->run(self::UID);
+
+		$this->habitica->todos['h1']['tags'] = ['work-tag'];
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(1, $result->moved);
+		$this->assertSame([], $this->habitica->deleted);
+		$this->runner()->run(self::UID);
+		$this->assertSame([], $this->habitica->deleted);
+		$this->assertSame(['Report'], $this->taskTitles($work));
+	}
+
+	public function testDeletingAnOpenTaskDeletesItsTodo(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Buy milk');
+		$this->runner()->run(self::UID);
+		$id = $this->onlyTodoId();
+
+		$this->deleteTask($this->calendarId, 'a');
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(1, $result->deletedInHabitica);
+		$this->assertSame([$id], $this->habitica->deleted);
+		$this->assertSame([], $this->links->findForUser(self::UID));
+	}
+
+	public function testDeletingAnOpenTodoTrashesItsTask(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Buy milk');
+		$this->runner()->run(self::UID);
+		unset($this->habitica->todos[$this->onlyTodoId()]);
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(1, $result->deletedInNextcloud);
+		$this->assertSame([], $this->taskTitles($this->calendarId));
+		$this->assertSame([], $this->links->findForUser(self::UID));
+	}
+
+	public function testClearedCompletedTodoLeavesTheTask(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Buy milk');
+		$this->runner()->run(self::UID);
+		$id = $this->onlyTodoId();
+		$this->habitica->editInApp($id, ['completed' => true], '2099-01-01T00:00:00.000Z');
+		$this->runner()->run(self::UID);
+		$this->assertTrue($this->task('a')->completed);
+
+		unset($this->habitica->completed[$id]);
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(0, $result->deletedInNextcloud);
+		$this->assertSame(1, $result->unlinked);
+		$this->assertSame(['Buy milk'], $this->taskTitles($this->calendarId));
+		$this->assertSame(0, $this->runner()->run(self::UID)->createdInHabitica, 'the completed task is not sent back');
+	}
+
+	public function testDeletingACompletedTaskLeavesTheTodo(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Buy milk');
+		$this->runner()->run(self::UID);
+		$id = $this->onlyTodoId();
+		$this->editTask($this->calendarId, 'a', "SUMMARY:Buy milk\r\nSTATUS:COMPLETED");
+		$this->runner()->run(self::UID);
+
+		$this->deleteTask($this->calendarId, 'a');
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(0, $result->deletedInHabitica);
+		$this->assertSame(1, $result->unlinked);
+		$this->assertArrayHasKey($id, $this->habitica->completed);
+	}
+
+	public function testOlderCompletionsHabiticaNoLongerListsAreStillFound(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Buy milk');
+		$this->runner()->run(self::UID);
+		$id = $this->onlyTodoId();
+		$this->habitica->archived[$id] = ['completed' => true, 'updatedAt' => '2099-01-01T00:00:00.000Z'] + $this->habitica->todos[$id];
+		unset($this->habitica->todos[$id]);
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(0, $result->deletedInNextcloud);
+		$this->assertTrue($this->task('a')->completed);
+	}
+
+	public function testListThatStoppedSyncingKeepsItsTodos(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Buy milk');
+		$this->runner()->run(self::UID);
+		$this->syncedLists->deleteForUser(self::UID);
+
+		$this->deleteTask($this->calendarId, 'a');
+		$this->runner()->run(self::UID);
+
+		$this->assertSame([], $this->habitica->deleted);
+	}
+
+	public function testDeletedListKeepsItsTodos(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Buy milk');
+		$this->runner()->run(self::UID);
+
+		$this->backend->deleteCalendar($this->calendarId);
+		$this->runner()->run(self::UID);
+
+		$this->assertSame([], $this->habitica->deleted);
+	}
+
 	public function testConcurrentRunIsSkipped(): void {
 		$locking = $this->createMock(ILockingProvider::class);
 		$locking->method('acquireLock')->willThrowException(new LockedException('habitica/sync/' . self::UID));

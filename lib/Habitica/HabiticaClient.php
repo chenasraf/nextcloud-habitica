@@ -24,7 +24,7 @@ class HabiticaClient {
 	/**
 	 * Habitica asks third-party tools to identify themselves as "<author's user ID>-<tool name>".
 	 */
-	public const AUTHOR_ID = '00000000-0000-0000-0000-000000000000';
+	public const AUTHOR_ID = '5d4ecc1c-8fc0-4a24-bb7d-503e11586257';
 	public const APP_NAME = 'NextcloudHabitica';
 
 	private const MAX_ATTEMPTS = 3;

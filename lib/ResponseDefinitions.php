@@ -13,6 +13,15 @@ namespace OCA\Habitica;
  *   user_id: string|null,
  *   username: string|null,
  * }
+ *
+ * @psalm-type HabiticaTaskList = array{
+ *   id: int,
+ *   name: string,
+ *   color: string|null,
+ *   shared: bool,
+ *   synced: bool,
+ *   default: bool,
+ * }
  */
 class ResponseDefinitions {
 }

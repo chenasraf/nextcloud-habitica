@@ -30,6 +30,15 @@ Integrates Habitica into Nextcloud Tasks
 	<dependencies>
 		<nextcloud min-version="29" max-version="36"/>
 	</dependencies>
+	<repair-steps>
+		<post-migration>
+			<step>OCA\Habitica\Migration\EnsureTablesRepairStep</step>
+			<step>OCA\Habitica\Migration\RepairSchemaColumnsStep</step>
+		</post-migration>
+	</repair-steps>
+	<commands>
+		<command>OCA\Habitica\Command\RepairSchema</command>
+	</commands>
 	<settings>
 		<personal>OCA\Habitica\Settings\UserSettings</personal>
 		<personal-section>OCA\Habitica\Sections\UserSettings</personal-section>

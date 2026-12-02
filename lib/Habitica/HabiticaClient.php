@@ -62,6 +62,39 @@ class HabiticaClient {
 	}
 
 	/**
+	 * @return list<array{id: string, name: string}>
+	 * @throws HabiticaException
+	 */
+	public function listTags(Credentials $credentials): array {
+		$tags = [];
+		/** @psalm-suppress MixedAssignment */
+		foreach (self::asArray($this->request($credentials, 'GET', 'tags')) as $tag) {
+			$tag = self::asArray($tag);
+			$id = self::stringAt($tag, 'id');
+			if ($id !== null) {
+				$tags[] = ['id' => $id, 'name' => self::stringAt($tag, 'name') ?? ''];
+			}
+		}
+		return $tags;
+	}
+
+	/**
+	 * @return string The new tag's ID
+	 * @throws HabiticaException
+	 */
+	public function createTag(Credentials $credentials, string $name): string {
+		$tag = self::asArray($this->request($credentials, 'POST', 'tags', ['name' => $name]));
+		return self::stringAt($tag, 'id') ?? throw new HabiticaException('Habitica did not return the new tag', 0);
+	}
+
+	/**
+	 * @throws HabiticaException
+	 */
+	public function renameTag(Credentials $credentials, string $tagId, string $name): void {
+		$this->request($credentials, 'PUT', 'tags/' . rawurlencode($tagId), ['name' => $name]);
+	}
+
+	/**
 	 * @return array<array-key, mixed>
 	 */
 	public static function asArray(mixed $value): array {

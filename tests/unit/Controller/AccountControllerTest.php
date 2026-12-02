@@ -11,6 +11,7 @@ use OCA\Habitica\Habitica\HabiticaClient;
 use OCA\Habitica\Habitica\HabiticaException;
 use OCA\Habitica\Habitica\InvalidCredentialsException;
 use OCA\Habitica\Service\CredentialStore;
+use OCA\Habitica\Service\SyncedListService;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\OCS\OCSBadRequestException;
 use OCP\AppFramework\OCS\OCSException;
@@ -22,12 +23,15 @@ use PHPUnit\Framework\TestCase;
 class AccountControllerTest extends TestCase {
 	/** @var CredentialStore&MockObject */
 	private CredentialStore $store;
+	/** @var SyncedListService&MockObject */
+	private SyncedListService $syncedLists;
 	/** @var HabiticaClient&MockObject */
 	private HabiticaClient $habitica;
 	private AccountController $controller;
 
 	protected function setUp(): void {
 		$this->store = $this->createMock(CredentialStore::class);
+		$this->syncedLists = $this->createMock(SyncedListService::class);
 		$this->habitica = $this->createMock(HabiticaClient::class);
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')->willReturnArgument(0);
@@ -37,6 +41,7 @@ class AccountControllerTest extends TestCase {
 			$this->createMock(IRequest::class),
 			'alice',
 			$this->store,
+			$this->syncedLists,
 			$this->habitica,
 			$l10n,
 		);
@@ -101,8 +106,9 @@ class AccountControllerTest extends TestCase {
 		}
 	}
 
-	public function testDestroyClearsCredentials(): void {
+	public function testDestroyClearsCredentialsAndSyncedLists(): void {
 		$this->store->expects($this->once())->method('clear')->with('alice');
+		$this->syncedLists->expects($this->once())->method('forget')->with('alice');
 		$this->store->method('get')->willReturn(null);
 
 		$this->assertFalse($this->controller->destroy()->getData()['connected']);

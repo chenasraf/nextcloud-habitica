@@ -14,5 +14,7 @@ export default defineConfig({
     globals: true,
     environment: 'happy-dom',
     include: ['src/**/*.{test,spec}.{js,ts}'],
+    // @nextcloud/vue components import their own stylesheets, which Node can't load unprocessed
+    server: { deps: { inline: [/@nextcloud\/vue/] } },
   },
 })

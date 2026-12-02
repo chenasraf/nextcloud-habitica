@@ -13,6 +13,7 @@ use OCA\Habitica\Habitica\HabiticaException;
 use OCA\Habitica\Habitica\InvalidCredentialsException;
 use OCA\Habitica\ResponseDefinitions;
 use OCA\Habitica\Service\CredentialStore;
+use OCA\Habitica\Service\SyncedListService;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\ApiRoute;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
@@ -33,6 +34,7 @@ final class AccountController extends OCSController {
 		IRequest $request,
 		private ?string $userId,
 		private CredentialStore $credentials,
+		private SyncedListService $syncedLists,
 		private HabiticaClient $habitica,
 		private IL10N $l10n,
 	) {
@@ -91,6 +93,9 @@ final class AccountController extends OCSController {
 	/**
 	 * Disconnect the Habitica account from the current user
 	 *
+	 * The chosen task lists are forgotten too, since their tags belong to that account. Nothing is
+	 * deleted from the task lists or from Habitica.
+	 *
 	 * @return DataResponse<Http::STATUS_OK, HabiticaAccount, array{}>
 	 *
 	 * 200: Account disconnected
@@ -98,7 +103,9 @@ final class AccountController extends OCSController {
 	#[ApiRoute(verb: 'DELETE', url: '/api/account')]
 	#[NoAdminRequired]
 	public function destroy(): DataResponse {
-		$this->credentials->clear($this->requireUser());
+		$uid = $this->requireUser();
+		$this->credentials->clear($uid);
+		$this->syncedLists->forget($uid);
 		return new DataResponse($this->account());
 	}
 

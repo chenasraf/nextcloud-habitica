@@ -54,6 +54,10 @@
       </NcNoteCard>
     </NcSettingsSection>
 
+    <NcSettingsSection v-if="account.connected && !editing" :name="strings.listsTitle">
+      <SyncedLists />
+    </NcSettingsSection>
+
     <NcSettingsSection v-if="account.connected" :name="strings.syncTitle">
       <p>{{ strings.syncIntro }}</p>
 
@@ -126,10 +130,12 @@ import NcTextField from '@nextcloud/vue/components/NcTextField'
 
 import { ocs } from '@/axios'
 import { t } from '@nextcloud/l10n'
+import SyncedLists from '@/components/SyncedLists.vue'
 
 export default {
   name: 'HabiticaSettings',
   components: {
+    SyncedLists,
     NcButton,
     NcLoadingIcon,
     NcNoteCard,
@@ -160,6 +166,7 @@ export default {
       strings: {
         // Titles / headers
         accountTitle: t('habitica', 'Habitica account'),
+        listsTitle: t('habitica', 'Task lists'),
 
         infoIntro: t(
           'habitica',

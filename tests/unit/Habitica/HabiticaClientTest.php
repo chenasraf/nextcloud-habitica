@@ -185,6 +185,24 @@ class HabiticaClientTest extends TestCase {
 		$this->assertSame([], $this->sleeps);
 	}
 
+	public function testTags(): void {
+		$this->http->expects($this->exactly(3))->method('request')
+			->willReturnCallback(function (string $method, string $url, array $options): IResponse {
+				return match ($method . ' ' . substr($url, strlen(HabiticaClient::BASE_URL))) {
+					'GET tags' => $this->response(200, ['success' => true, 'data' => [
+						['id' => 't1', 'name' => 'Work'],
+						['name' => 'no id'],
+					]]),
+					'POST tags' => $this->response(201, ['success' => true, 'data' => ['id' => 't2', 'name' => json_decode($options['body'], true)['name']]]),
+					'PUT tags/t1' => $this->response(200, ['success' => true, 'data' => ['id' => 't1', 'name' => 'Office']]),
+				};
+			});
+
+		$this->assertSame([['id' => 't1', 'name' => 'Work']], $this->client->listTags($this->credentials));
+		$this->assertSame('t2', $this->client->createTag($this->credentials, 'Home'));
+		$this->client->renameTag($this->credentials, 't1', 'Office');
+	}
+
 	public function testUsernameFallsBackToProfileName(): void {
 		$this->http->method('request')->willReturnOnConsecutiveCalls(
 			$this->response(200, ['success' => true, 'data' => ['auth' => ['local' => ['username' => 'hero']], 'profile' => ['name' => 'Hero']]]),

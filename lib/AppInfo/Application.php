@@ -7,10 +7,12 @@ declare(strict_types=1);
 
 namespace OCA\Habitica\AppInfo;
 
+use OCA\Habitica\Listener\AddMissingColumnsListener;
 use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
 use OCP\AppFramework\Bootstrap\IRegistrationContext;
+use OCP\DB\Events\AddMissingColumnsEvent;
 
 class Application extends App implements IBootstrap {
 	public const APP_ID = 'habitica';
@@ -24,6 +26,7 @@ class Application extends App implements IBootstrap {
 	}
 
 	public function register(IRegistrationContext $context): void {
+		$context->registerEventListener(AddMissingColumnsEvent::class, AddMissingColumnsListener::class);
 	}
 
 	public function boot(IBootContext $context): void {

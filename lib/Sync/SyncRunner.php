@@ -46,6 +46,7 @@ class SyncRunner {
 		private IConfig $config,
 		private ITimeFactory $timeFactory,
 		private ISecureRandom $random,
+		private PairSync $pairs,
 		private LoggerInterface $logger,
 	) {
 	}
@@ -68,6 +69,7 @@ class SyncRunner {
 			return SyncResult::alreadyRunning();
 		}
 
+		SyncGuard::enter($uid);
 		try {
 			$result = $this->sync($uid, $credentials, $confirmFirstSync);
 			$this->config->setUserValue($uid, Application::APP_ID, self::KEY_LAST_SYNC, (string)$this->timeFactory->getTime());
@@ -77,6 +79,7 @@ class SyncRunner {
 			$this->recordError($uid, $e);
 			throw $e;
 		} finally {
+			SyncGuard::leave($uid);
 			$this->locking->releaseLock($lockPath, ILockingProvider::LOCK_EXCLUSIVE);
 		}
 	}
@@ -237,71 +240,17 @@ class SyncRunner {
 					$todo = $this->habitica->getTodo($credentials, $link->getHabiticaId());
 				}
 				if ($task === null || $todo === null) {
-					$this->applyDeletion($credentials, $link, $task, $todo, $result);
-					continue;
+					$this->pairs->delete($this->habitica, $credentials, $link, $task, $todo, $result);
+				} else {
+					$this->pairs->merge($this->habitica, $credentials, $link, $task, $todo, $result);
 				}
 			} catch (InvalidCredentialsException $e) {
 				throw $e;
 			} catch (\Exception $e) {
-				$this->logger->warning('Could not apply a deletion between a task and its To-Do', ['uid' => $uid, 'exception' => $e]);
+				$this->logger->warning('Could not sync a task with its To-Do', ['uid' => $uid, 'exception' => $e]);
 				$result->fail(($task?->fields->title ?? Json::stringAt($todo ?? [], 'text') ?? '') . ': ' . $e->getMessage());
-				continue;
-			}
-
-			if ($task->cancelled || $task->isSubtask()) {
-				continue;
-			}
-
-			$plan = MergePlanner::plan(
-				$link->baselineHashes(),
-				$task->fields,
-				$task->lastModified,
-				TaskMapper::todoFields($todo),
-				TaskMapper::todoModified($todo),
-			);
-
-			try {
-				$this->applyToHabitica($credentials, $link->getHabiticaId(), $plan, $result);
-				$this->applyToNextcloud($task, $plan, $result);
-			} catch (InvalidCredentialsException $e) {
-				throw $e;
-			} catch (\Exception $e) {
-				$this->logger->warning('Could not sync changes between a task and its To-Do', ['uid' => $uid, 'exception' => $e]);
-				$result->fail($task->fields->title . ': ' . $e->getMessage());
-				continue;
-			}
-
-			$hashes = $plan->merged->hashes();
-			if ($hashes !== $link->baselineHashes()) {
-				$link->setBaselineHashes($hashes);
-				$link->setSyncedAt($this->timeFactory->getTime());
-				$this->links->update($link);
 			}
 		}
-	}
-
-	/**
-	 * One side of a linked pair is gone (ADR 0004). Deleting an open item deletes its counterpart;
-	 * when a completed one disappears — Habitica clears old completed To-Dos, people tidy finished
-	 * tasks away — only the Link goes, and the other side keeps its history.
-	 *
-	 * @param array<array-key, mixed>|null $todo
-	 * @throws HabiticaException
-	 */
-	private function applyDeletion(Credentials $credentials, Link $link, ?NextcloudTask $task, ?array $todo, SyncResult $result): void {
-		$baseline = $link->baselineHashes();
-		$wasCompleted = ($baseline[TaskFields::COMPLETED] ?? null) === (new TaskFields('', '', true))->hashes()[TaskFields::COMPLETED];
-
-		if ($task === null && $todo !== null && !$wasCompleted && !TaskMapper::todoFields($todo)->completed) {
-			$this->habitica->deleteTodo($credentials, $link->getHabiticaId());
-			$result->deletedInHabitica++;
-		} elseif ($todo === null && $task !== null && !$wasCompleted && !$task->fields->completed) {
-			$this->taskLists->trashTask($task->calendarId, $task->objectUri);
-			$result->deletedInNextcloud++;
-		}
-
-		$this->links->delete($link);
-		$result->unlinked++;
 	}
 
 	/**
@@ -319,43 +268,6 @@ class SyncRunner {
 	}
 
 	/**
-	 * @throws HabiticaException
-	 */
-	private function applyToHabitica(Credentials $credentials, string $todoId, MergePlan $plan, SyncResult $result): void {
-		if ($plan->habitica === []) {
-			return;
-		}
-		$update = TaskMapper::todoUpdate($plan->merged, $plan->habitica);
-		if ($update !== []) {
-			$this->habitica->updateTodo($credentials, $todoId, $update);
-		}
-		if (in_array(TaskFields::COMPLETED, $plan->habitica, true)) {
-			$this->habitica->scoreTodo($credentials, $todoId, $plan->merged->completed);
-			if ($plan->merged->completed) {
-				$result->completedInHabitica++;
-			}
-		}
-		$result->updatedInHabitica++;
-	}
-
-	private function applyToNextcloud(NextcloudTask $task, MergePlan $plan, SyncResult $result): void {
-		if ($plan->nextcloud === []) {
-			return;
-		}
-		$data = $this->taskLists->taskData($task->calendarId, $task->objectUri);
-		$updated = $data !== null ? TaskMapper::applyToVTodo($data, $plan->merged, $plan->nextcloud, $this->now()) : null;
-		if ($updated === null) {
-			throw new \RuntimeException('The task could not be read');
-		}
-		$this->taskLists->updateTask($task->calendarId, $task->objectUri, $updated);
-		$result->updatedInNextcloud++;
-	}
-
-	private function now(): \DateTimeImmutable {
-		return \DateTimeImmutable::createFromFormat('U', (string)$this->timeFactory->getTime()) ?: new \DateTimeImmutable();
-	}
-
-	/**
 	 * Link the pairs the First Sync found and start syncing the pending lists; the regular passes
 	 * that follow create everything else the preview listed.
 	 */
@@ -364,7 +276,7 @@ class SyncRunner {
 		foreach ($plan->matches as $match) {
 			$task = $match['task'];
 			$todo = $state->todos[$match['todoId']] ?? [];
-			$state->addLink($this->link($uid, $task->calendarId, $task->objectUri, $task->uid, $match['todoId'], TaskMapper::todoFields($todo)));
+			$state->addLink($this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, $match['todoId'], TaskMapper::todoFields($todo)));
 			$result->linked++;
 		}
 		$now = $this->timeFactory->getTime();
@@ -398,7 +310,7 @@ class SyncRunner {
 
 			$existing = $state->todoByAlias(TaskMapper::alias($task->uid));
 			if ($existing !== null) {
-				$state->addLink($this->link($uid, $task->calendarId, $task->objectUri, $task->uid, Json::stringAt($existing, 'id') ?? '', TaskMapper::todoFields($existing)));
+				$state->addLink($this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, Json::stringAt($existing, 'id') ?? '', TaskMapper::todoFields($existing)));
 				$result->linked++;
 				continue;
 			}
@@ -412,7 +324,7 @@ class SyncRunner {
 				$result->fail($task->fields->title . ': ' . $e->getMessage());
 				continue;
 			}
-			$state->addLink($this->link($uid, $task->calendarId, $task->objectUri, $task->uid, Json::stringAt($created, 'id') ?? '', $task->fields));
+			$state->addLink($this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, Json::stringAt($created, 'id') ?? '', $task->fields));
 			$result->createdInHabitica++;
 		}
 	}
@@ -458,7 +370,7 @@ class SyncRunner {
 				$result->fail($fields->title . ': ' . $e->getMessage());
 				continue;
 			}
-			$state->addLink($this->link($uid, $target->getCalendarId(), $objectUri, $taskUid, (string)$habiticaId, $fields));
+			$state->addLink($this->pairs->link($uid, $target->getCalendarId(), $objectUri, $taskUid, (string)$habiticaId, $fields));
 			$result->createdInNextcloud++;
 		}
 	}
@@ -486,20 +398,5 @@ class SyncRunner {
 			}
 		}
 		return $tags;
-	}
-
-	private function link(string $uid, int $calendarId, string $objectUri, string $taskUid, string $habiticaId, TaskFields $fields): Link {
-		$now = $this->timeFactory->getTime();
-		$link = new Link();
-		$link->setUserId($uid);
-		$link->setCalendarId($calendarId);
-		$link->setObjectUri($objectUri);
-		$link->setTaskUid($taskUid);
-		$link->setHabiticaId($habiticaId);
-		$link->setHabiticaType(Link::TYPE_TODO);
-		$link->setBaselineHashes($fields->hashes());
-		$link->setSyncedAt($now);
-		$link->setCreatedAt($now);
-		return $this->links->insert($link);
 	}
 }

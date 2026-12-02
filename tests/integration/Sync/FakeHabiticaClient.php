@@ -23,6 +23,10 @@ class FakeHabiticaClient extends HabiticaClient {
 	public function __construct() {
 	}
 
+	public function withoutWaiting(): static {
+		return $this;
+	}
+
 	public ?HabiticaException $failure = null;
 
 	public function listTodos(Credentials $credentials): array {

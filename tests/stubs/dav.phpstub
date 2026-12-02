@@ -50,6 +50,9 @@ class CalendarObjectUpdatedEvent extends \OCP\EventDispatcher\Event {
 	public function getObjectData(): array {}
 }
 
+class CalendarObjectCreatedEvent extends CalendarObjectUpdatedEvent {
+}
+
 class CalendarObjectMovedToTrashEvent extends CalendarObjectUpdatedEvent {
 }
 
@@ -78,21 +81,4 @@ class SupportedCalendarComponentSet {
 
 	/** @return list<string> */
 	public function getValue() {}
-}
-
-namespace OCP\Calendar\Events;
-
-// Server 32 onwards. Pantry only names these classes, registering listeners
-// for them behind class_exists(); older servers' OCP has none of them.
-
-class CalendarObjectUpdatedEvent extends \OCP\EventDispatcher\Event {
-}
-
-class CalendarObjectMovedToTrashEvent extends \OCP\EventDispatcher\Event {
-}
-
-class CalendarObjectDeletedEvent extends \OCP\EventDispatcher\Event {
-}
-
-class CalendarObjectRestoredEvent extends \OCP\EventDispatcher\Event {
 }

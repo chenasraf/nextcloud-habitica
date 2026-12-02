@@ -33,6 +33,7 @@ class HabiticaClient {
 	private const RATE_LIMIT_KEY_PREFIX = 'rate-limit-reset-';
 
 	private ICache $cache;
+	private bool $impatient = false;
 
 	public function __construct(
 		private IClientService $clientService,
@@ -42,6 +43,16 @@ class HabiticaClient {
 		private LoggerInterface $logger,
 	) {
 		$this->cache = $cacheFactory->createDistributed('habitica');
+	}
+
+	/**
+	 * A client that never waits: no pause for the rate limit and no retries. For work done while
+	 * someone waits on the request, where giving up early and syncing later is better than stalling.
+	 */
+	public function withoutWaiting(): static {
+		$client = clone $this;
+		$client->impatient = true;
+		return $client;
 	}
 
 	/**
@@ -250,7 +261,8 @@ class HabiticaClient {
 		}
 
 		$lastError = null;
-		for ($attempt = 1; $attempt <= self::MAX_ATTEMPTS; $attempt++) {
+		$attempts = $this->impatient ? 1 : self::MAX_ATTEMPTS;
+		for ($attempt = 1; $attempt <= $attempts; $attempt++) {
 			$this->waitForRateLimit($credentials->userId);
 
 			try {
@@ -276,7 +288,9 @@ class HabiticaClient {
 			}
 			if ($status === 429) {
 				$lastError = new HabiticaException($message, $status);
-				$this->sleeper->sleep($this->retryAfter($response));
+				if (!$this->impatient) {
+					$this->sleeper->sleep($this->retryAfter($response));
+				}
 				continue;
 			}
 			if ($status >= 500) {
@@ -290,6 +304,9 @@ class HabiticaClient {
 		throw $lastError ?? new HabiticaException('Habitica could not be reached', 0);
 	}
 
+	/**
+	 * @throws HabiticaException When the limit is used up and this client doesn't wait
+	 */
 	private function waitForRateLimit(string $habiticaUserId): void {
 		$resetAt = $this->cache->get(self::RATE_LIMIT_KEY_PREFIX . $habiticaUserId);
 		if (!is_int($resetAt)) {
@@ -297,6 +314,9 @@ class HabiticaClient {
 		}
 		$wait = $resetAt - $this->timeFactory->getTime();
 		if ($wait > 0) {
+			if ($this->impatient) {
+				throw new HabiticaException('Habitica rate limit reached', 429);
+			}
 			$this->sleeper->sleep(min($wait, self::MAX_WAIT_SECONDS));
 		}
 		$this->cache->remove(self::RATE_LIMIT_KEY_PREFIX . $habiticaUserId);
@@ -322,7 +342,7 @@ class HabiticaClient {
 	}
 
 	private function backOff(int $attempt): void {
-		if ($attempt < self::MAX_ATTEMPTS) {
+		if (!$this->impatient && $attempt < self::MAX_ATTEMPTS) {
 			$this->sleeper->sleep(1 << ($attempt - 1));
 		}
 	}

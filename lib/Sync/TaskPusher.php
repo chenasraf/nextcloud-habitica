@@ -1,0 +1,111 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: Chen Asraf <contact@casraf.dev>
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Habitica\Sync;
+
+use OCA\Habitica\BackgroundJob\SyncUserJob;
+use OCA\Habitica\Db\LinkMapper;
+use OCA\Habitica\Db\SyncedList;
+use OCA\Habitica\Db\SyncedListMapper;
+use OCA\Habitica\Habitica\HabiticaClient;
+use OCA\Habitica\Service\CredentialStore;
+use OCA\Habitica\Tasks\TaskListStore;
+use OCA\Habitica\Util\Json;
+use OCP\BackgroundJob\IJobList;
+use OCP\Lock\ILockingProvider;
+use OCP\Lock\LockedException;
+use Psr\Log\LoggerInterface;
+
+/**
+ * Pushes one changed task to Habitica while the request that changed it is still running (ADR 0009).
+ * It never waits on Habitica: whatever it can't finish right away becomes a queued full sync.
+ */
+class TaskPusher {
+	public function __construct(
+		private SyncedListMapper $syncedLists,
+		private LinkMapper $links,
+		private TaskListStore $taskLists,
+		private CredentialStore $credentials,
+		private HabiticaClient $habitica,
+		private PairSync $pairs,
+		private ILockingProvider $locking,
+		private IJobList $jobs,
+		private LoggerInterface $logger,
+	) {
+	}
+
+	/**
+	 * @param bool $removed The task was deleted or moved to the trash
+	 */
+	public function push(int $calendarId, string $objectUri, bool $removed): void {
+		foreach ($this->syncedLists->findForCalendar($calendarId) as $list) {
+			if ($list->getFirstSyncedAt() !== null && !SyncGuard::isSyncing($list->getUserId())) {
+				$this->pushFor($list, $objectUri, $removed);
+			}
+		}
+	}
+
+	private function pushFor(SyncedList $list, string $objectUri, bool $removed): void {
+		$uid = $list->getUserId();
+		$credentials = $this->credentials->get($uid);
+		if ($credentials === null) {
+			return;
+		}
+
+		$lockPath = 'habitica/sync/' . $uid;
+		try {
+			$this->locking->acquireLock($lockPath, ILockingProvider::LOCK_EXCLUSIVE, 'Habitica sync for ' . $uid);
+		} catch (LockedException) {
+			$this->queueFullSync($uid);
+			return;
+		}
+
+		SyncGuard::enter($uid);
+		try {
+			$habitica = $this->habitica->withoutWaiting();
+			$result = new SyncResult();
+			$calendarId = $list->getCalendarId();
+			$data = $removed ? null : $this->taskLists->taskData($calendarId, $objectUri);
+			$task = $data !== null ? TaskMapper::fromVTodo($calendarId, $objectUri, $data, time()) : null;
+			$link = $this->links->findForTask($uid, $calendarId, $objectUri);
+
+			if ($link === null) {
+				$listTagId = $list->getListTagId();
+				if ($task === null || $listTagId === null || !$task->isOpen() || $task->isSubtask() || $task->fields->title === '') {
+					return;
+				}
+				// A To-Do may already exist for this task under its alias, if linking it failed before.
+				$existing = $habitica->getTodo($credentials, TaskMapper::alias($task->uid));
+				$todo = $existing ?? $habitica->createTodo($credentials, TaskMapper::newTodo($task, $listTagId));
+				$this->pairs->link($uid, $calendarId, $objectUri, $task->uid, Json::stringAt($todo, 'id') ?? '', $existing !== null ? TaskMapper::todoFields($existing) : $task->fields);
+				return;
+			}
+
+			$todo = $habitica->getTodo($credentials, $link->getHabiticaId());
+			if ($task === null || $todo === null) {
+				if ($this->taskLists->exists($calendarId)) {
+					$this->pairs->delete($habitica, $credentials, $link, $task, $todo, $result);
+				}
+				return;
+			}
+			$this->pairs->merge($habitica, $credentials, $link, $task, $todo, $result);
+		} catch (\Exception $e) {
+			$this->logger->info('Could not push a task change to Habitica right away; a full sync is queued', ['uid' => $uid, 'exception' => $e]);
+			$this->queueFullSync($uid);
+		} finally {
+			SyncGuard::leave($uid);
+			$this->locking->releaseLock($lockPath, ILockingProvider::LOCK_EXCLUSIVE);
+		}
+	}
+
+	private function queueFullSync(string $uid): void {
+		$argument = ['uid' => $uid];
+		if (!$this->jobs->has(SyncUserJob::class, $argument)) {
+			$this->jobs->add(SyncUserJob::class, $argument);
+		}
+	}
+}

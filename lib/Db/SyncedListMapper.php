@@ -10,6 +10,7 @@ namespace OCA\Habitica\Db;
 use OCA\Habitica\AppInfo\Application;
 use OCA\Habitica\Util\Json;
 use OCP\AppFramework\Db\QBMapper;
+use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
 
 /**
@@ -29,6 +30,19 @@ class SyncedListMapper extends QBMapper {
 			->from($this->getTableName())
 			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($uid)))
 			->orderBy('id');
+		return $this->findEntities($qb);
+	}
+
+	/**
+	 * Every user who syncs this task list; a shared list can be synced by several.
+	 *
+	 * @return list<SyncedList>
+	 */
+	public function findForCalendar(int $calendarId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('calendar_id', $qb->createNamedParameter($calendarId, IQueryBuilder::PARAM_INT)));
 		return $this->findEntities($qb);
 	}
 

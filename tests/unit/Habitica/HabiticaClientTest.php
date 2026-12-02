@@ -185,6 +185,35 @@ class HabiticaClientTest extends TestCase {
 		$this->assertSame([], $this->sleeps);
 	}
 
+	public function testClientThatDoesNotWaitGivesUpRightAway(): void {
+		$reset = gmdate('D M d Y H:i:s \G\M\TO', self::NOW + 20);
+		$this->http->method('request')->willReturnOnConsecutiveCalls(
+			$this->response(200, ['success' => true, 'data' => 'ok'], ['X-RateLimit-Remaining' => '0', 'X-RateLimit-Reset' => $reset]),
+			$this->response(500, ''),
+		);
+		$this->client->request($this->credentials, 'GET', 'user');
+
+		$impatient = $this->client->withoutWaiting();
+		try {
+			$impatient->request($this->credentials, 'GET', 'user');
+			$this->fail('Expected the rate limit to stop the request');
+		} catch (HabiticaException $e) {
+			$this->assertSame(429, $e->getCode());
+		}
+		$this->assertSame([], $this->sleeps, 'never waits');
+	}
+
+	public function testClientThatDoesNotWaitTriesOnce(): void {
+		$this->http->expects($this->once())->method('request')->willReturn($this->response(503, ''));
+
+		$this->expectException(HabiticaException::class);
+		try {
+			$this->client->withoutWaiting()->request($this->credentials, 'GET', 'user');
+		} finally {
+			$this->assertSame([], $this->sleeps);
+		}
+	}
+
 	public function testTags(): void {
 		$this->http->expects($this->exactly(3))->method('request')
 			->willReturnCallback(function (string $method, string $url, array $options): IResponse {

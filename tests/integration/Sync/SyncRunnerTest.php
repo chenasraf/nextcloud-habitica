@@ -10,6 +10,7 @@ use OCA\Habitica\Db\SyncedList;
 use OCA\Habitica\Db\SyncedListMapper;
 use OCA\Habitica\Habitica\Credentials;
 use OCA\Habitica\Service\CredentialStore;
+use OCA\Habitica\Sync\PairSync;
 use OCA\Habitica\Sync\SyncRunner;
 use OCA\Habitica\Sync\TaskMapper;
 use OCA\Habitica\Tasks\TaskListStore;
@@ -108,6 +109,7 @@ class SyncRunnerTest extends TestCase {
 			Server::get(IConfig::class),
 			$time,
 			Server::get(ISecureRandom::class),
+			new PairSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), $time),
 			$this->createMock(LoggerInterface::class),
 		);
 	}

@@ -40,14 +40,14 @@ final class ListsController extends OCSController {
 	/**
 	 * Get the task lists that can sync with Habitica
 	 *
-	 * @return DataResponse<Http::STATUS_OK, list<HabiticaTaskList>, array{}>
+	 * @return DataResponse<Http::STATUS_OK, array{lists: list<HabiticaTaskList>}, array{}>
 	 *
 	 * 200: Task lists returned
 	 */
 	#[ApiRoute(verb: 'GET', url: '/api/lists')]
 	#[NoAdminRequired]
 	public function index(): DataResponse {
-		return new DataResponse($this->syncedLists->overview($this->requireUser()));
+		return new DataResponse(['lists' => $this->syncedLists->overview($this->requireUser())]);
 	}
 
 	/**
@@ -55,7 +55,7 @@ final class ListsController extends OCSController {
 	 *
 	 * @param list<int> $lists IDs of the task lists to sync
 	 * @param int|null $default ID of the Default List
-	 * @return DataResponse<Http::STATUS_OK, list<HabiticaTaskList>, array{}>
+	 * @return DataResponse<Http::STATUS_OK, array{lists: list<HabiticaTaskList>}, array{}>
 	 * @throws OCSBadRequestException No Habitica account is connected, or a task list can't be synced
 	 * @throws OCSException Habitica could not be reached
 	 *
@@ -72,7 +72,7 @@ final class ListsController extends OCSController {
 	 * Create a task list for Habitica and sync it
 	 *
 	 * @param string $name Name of the new task list
-	 * @return DataResponse<Http::STATUS_OK, list<HabiticaTaskList>, array{}>
+	 * @return DataResponse<Http::STATUS_OK, array{lists: list<HabiticaTaskList>}, array{}>
 	 * @throws OCSBadRequestException No Habitica account is connected
 	 * @throws OCSException Habitica could not be reached
 	 *
@@ -87,13 +87,13 @@ final class ListsController extends OCSController {
 
 	/**
 	 * @param callable(): list<HabiticaTaskList> $action
-	 * @return DataResponse<Http::STATUS_OK, list<HabiticaTaskList>, array{}>
+	 * @return DataResponse<Http::STATUS_OK, array{lists: list<HabiticaTaskList>}, array{}>
 	 * @throws OCSBadRequestException
 	 * @throws OCSException
 	 */
 	private function guard(callable $action): DataResponse {
 		try {
-			return new DataResponse($action());
+			return new DataResponse(['lists' => $action()]);
 		} catch (NotConnectedException) {
 			throw new OCSBadRequestException($this->l10n->t('Connect your Habitica account first.'));
 		} catch (\InvalidArgumentException) {

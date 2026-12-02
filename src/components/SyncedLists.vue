@@ -130,7 +130,7 @@ export default defineComponent({
       try {
         this.loading = true
         const resp = await ocs.get('/lists')
-        this.lists = resp.data
+        this.lists = resp.data.lists
       } catch (e) {
         console.error('Failed to load task lists', e)
         this.error = this.strings.loadErr
@@ -143,7 +143,7 @@ export default defineComponent({
         this.saving = true
         this.error = ''
         const resp = await ocs.put('/lists', { lists: ids, default: defaultId })
-        this.lists = resp.data
+        this.lists = resp.data.lists
       } catch (e) {
         console.error('Failed to update synced lists', e)
         this.error = errorMessage(e, this.strings.saveErr)
@@ -165,7 +165,7 @@ export default defineComponent({
         this.saving = true
         this.error = ''
         const resp = await ocs.post('/lists', { name: t('habitica', 'Habitica') })
-        this.lists = resp.data
+        this.lists = resp.data.lists
       } catch (e) {
         console.error('Failed to create task list', e)
         this.error = errorMessage(e, this.strings.saveErr)

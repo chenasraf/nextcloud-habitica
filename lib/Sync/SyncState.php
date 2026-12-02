@@ -24,7 +24,7 @@ final class SyncState {
 	private array $aliases = [];
 
 	/**
-	 * @param list<SyncedList> $lists
+	 * @param list<SyncedList> $lists Every Synced List, including those still waiting for their First Sync
 	 * @param array<array-key, array<array-key, mixed>> $todos Open To-Dos by Habitica ID
 	 * @param list<Link> $links
 	 */
@@ -85,6 +85,13 @@ final class SyncState {
 				return $list;
 			}
 		}
-		return $this->lists[0] ?? null;
+		return null;
+	}
+
+	/**
+	 * Whether the list's First Sync is done, so regular syncs include it.
+	 */
+	public function isActive(SyncedList $list): bool {
+		return $list->getFirstSyncedAt() !== null;
 	}
 }

@@ -33,7 +33,7 @@
       <NcButton
         variant="primary"
         class="mt-16"
-        :disabled="syncing || status.synced_lists === 0"
+        :disabled="syncing || activeLists === 0"
         @click="syncNow"
       >
         <template #icon>
@@ -49,6 +49,16 @@
           <li v-for="error in errors" :key="error">{{ error }}</li>
         </ul>
       </NcNoteCard>
+
+      <SyncPreview
+        v-if="status.pending_lists > 0 && !previewDismissed"
+        @synced="onFirstSync"
+        @dismiss="previewDismissed = true"
+      />
+      <p v-else-if="status.pending_lists > 0" class="muted mt-16">
+        {{ pendingLine }}
+        <a href="#" @click.prevent="previewDismissed = false">{{ strings.review }}</a>
+      </p>
     </section>
   </div>
 </template>
@@ -66,11 +76,13 @@ import SwordIcon from '@icons/Sword.vue'
 import SyncIcon from '@icons/Sync.vue'
 
 import { ocs } from '@/axios'
+import SyncPreview from '@/components/SyncPreview.vue'
 
 export interface SyncStatus {
   connected: boolean
   username: string | null
   synced_lists: number
+  pending_lists: number
   last_sync_at: number | null
 }
 
@@ -100,6 +112,7 @@ export default defineComponent({
     NcNoteCard,
     SwordIcon,
     SyncIcon,
+    SyncPreview,
   },
   data() {
     return {
@@ -109,8 +122,10 @@ export default defineComponent({
         connected: false,
         username: null,
         synced_lists: 0,
+        pending_lists: 0,
         last_sync_at: null,
       } as SyncStatus,
+      previewDismissed: false,
       message: '',
       messageType: 'success' as 'success' | 'warning' | 'error' | 'info',
       errors: [] as string[],
@@ -133,19 +148,31 @@ export default defineComponent({
         syncErr: t('habitica', 'Sync failed. Please try again.'),
         alreadyRunning: t('habitica', 'A sync is already running. Please try again in a moment.'),
         nothingNew: t('habitica', 'Everything is already in sync.'),
+        review: t('habitica', 'Review the first sync'),
       },
     }
   },
   computed: {
+    pendingLine(): string {
+      return n(
+        'habitica',
+        '%n task list waits for its first sync and is not synced until you review it.',
+        '%n task lists wait for their first sync and are not synced until you review them.',
+        this.status.pending_lists,
+      )
+    },
     connectedAs(): string {
       return this.status.username
         ? t('habitica', 'Connected to Habitica as {username}.', { username: this.status.username })
         : t('habitica', 'Connected to Habitica.')
     },
+    activeLists(): number {
+      return this.status.synced_lists - this.status.pending_lists
+    },
     listsLine(): string {
-      return this.status.synced_lists === 0
+      return this.activeLists === 0
         ? t('habitica', 'No task lists sync yet.')
-        : n('habitica', '%n task list syncs.', '%n task lists sync.', this.status.synced_lists)
+        : n('habitica', '%n task list syncs.', '%n task lists sync.', this.activeLists)
     },
   },
   created() {
@@ -181,6 +208,11 @@ export default defineComponent({
       } finally {
         this.syncing = false
       }
+    },
+    onFirstSync(data: { result: SyncResult; status: SyncStatus }) {
+      this.status = data.status
+      this.errors = []
+      this.describe(data.result)
     },
     describe(result: SyncResult) {
       if (!result.ran) {

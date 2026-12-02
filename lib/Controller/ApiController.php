@@ -38,14 +38,7 @@ final class ApiController extends OCSController {
 	#[NoCSRFRequired]
 	#[PublicPage]
 	public function webhook(mixed $data = []): DataResponse {
-		$this->logger->info('Habitica webhook received', [
-			'data' => $data,
-			'headers' => [
-				'x-client-id' => $this->request->getHeader('x-client-id'),
-				'x-webhook-id' => $this->request->getHeader('x-webhook-id'),
-				'user-agent' => $this->request->getHeader('user-agent'),
-			],
-		]);
+		$this->logger->info('Habitica webhook received', ['data' => $data]);
 
 		return new DataResponse([
 			'success' => true,

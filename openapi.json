@@ -65,12 +65,28 @@
                     }
                 }
             },
+            "PreviewItem": {
+                "type": "object",
+                "required": [
+                    "title",
+                    "list"
+                ],
+                "properties": {
+                    "title": {
+                        "type": "string"
+                    },
+                    "list": {
+                        "type": "string"
+                    }
+                }
+            },
             "Status": {
                 "type": "object",
                 "required": [
                     "connected",
                     "username",
                     "synced_lists",
+                    "pending_lists",
                     "last_sync_at"
                 ],
                 "properties": {
@@ -85,10 +101,49 @@
                         "type": "integer",
                         "format": "int64"
                     },
+                    "pending_lists": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
                     "last_sync_at": {
                         "type": "integer",
                         "format": "int64",
                         "nullable": true
+                    }
+                }
+            },
+            "SyncPreview": {
+                "type": "object",
+                "required": [
+                    "lists",
+                    "matched",
+                    "to_habitica",
+                    "to_nextcloud"
+                ],
+                "properties": {
+                    "lists": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "matched": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/PreviewItem"
+                        }
+                    },
+                    "to_habitica": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/PreviewItem"
+                        }
+                    },
+                    "to_nextcloud": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/PreviewItem"
+                        }
                     }
                 }
             },
@@ -522,27 +577,6 @@
                 },
                 "parameters": [
                     {
-                        "name": "x-client-id",
-                        "in": "header",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "name": "x-webhook-id",
-                        "in": "header",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "name": "user-agent",
-                        "in": "header",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
                         "name": "OCS-APIRequest",
                         "in": "header",
                         "description": "Required to be true for the API request to pass",
@@ -648,9 +682,17 @@
                                                     "$ref": "#/components/schemas/OCSMeta"
                                                 },
                                                 "data": {
-                                                    "type": "array",
-                                                    "items": {
-                                                        "$ref": "#/components/schemas/TaskList"
+                                                    "type": "object",
+                                                    "required": [
+                                                        "lists"
+                                                    ],
+                                                    "properties": {
+                                                        "lists": {
+                                                            "type": "array",
+                                                            "items": {
+                                                                "$ref": "#/components/schemas/TaskList"
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -766,9 +808,17 @@
                                                     "$ref": "#/components/schemas/OCSMeta"
                                                 },
                                                 "data": {
-                                                    "type": "array",
-                                                    "items": {
-                                                        "$ref": "#/components/schemas/TaskList"
+                                                    "type": "object",
+                                                    "required": [
+                                                        "lists"
+                                                    ],
+                                                    "properties": {
+                                                        "lists": {
+                                                            "type": "array",
+                                                            "items": {
+                                                                "$ref": "#/components/schemas/TaskList"
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -901,9 +951,17 @@
                                                     "$ref": "#/components/schemas/OCSMeta"
                                                 },
                                                 "data": {
-                                                    "type": "array",
-                                                    "items": {
-                                                        "$ref": "#/components/schemas/TaskList"
+                                                    "type": "object",
+                                                    "required": [
+                                                        "lists"
+                                                    ],
+                                                    "properties": {
+                                                        "lists": {
+                                                            "type": "array",
+                                                            "items": {
+                                                                "$ref": "#/components/schemas/TaskList"
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1091,6 +1149,250 @@
                 "responses": {
                     "200": {
                         "description": "Sync finished, or was already running",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "result",
+                                                        "status"
+                                                    ],
+                                                    "properties": {
+                                                        "result": {
+                                                            "$ref": "#/components/schemas/SyncResult"
+                                                        },
+                                                        "status": {
+                                                            "$ref": "#/components/schemas/Status"
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "No Habitica account is connected, or Habitica rejected its credentials",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Current user is not logged in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/ocs/v2.php/apps/habitica/api/first-sync": {
+            "get": {
+                "operationId": "sync-preview",
+                "summary": "Preview the First Sync of task lists that have not synced yet",
+                "tags": [
+                    "sync"
+                ],
+                "security": [
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Preview returned; empty when no task list is waiting",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/SyncPreview"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "No Habitica account is connected, or Habitica rejected its credentials",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Current user is not logged in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "operationId": "sync-confirm",
+                "summary": "Confirm the First Sync of task lists that have not synced yet, and sync",
+                "tags": [
+                    "sync"
+                ],
+                "security": [
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "First Sync done, or a sync was already running",
                         "content": {
                             "application/json": {
                                 "schema": {

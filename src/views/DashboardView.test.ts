@@ -14,6 +14,7 @@ const connected: SyncStatus = {
   connected: true,
   username: 'hero',
   synced_lists: 2,
+  pending_lists: 0,
   last_sync_at: null,
 }
 
@@ -56,6 +57,13 @@ describe('DashboardView', () => {
     expect(wrapper.text()).toContain('Connected to Habitica as hero.')
     expect(wrapper.text()).toContain('2 task lists sync.')
     expect(wrapper.text()).toContain('Not synced yet.')
+  })
+
+  it('counts only lists that already sync, and offers to review the others', async () => {
+    const wrapper = await mountWith({ ...connected, synced_lists: 3, pending_lists: 1 })
+
+    expect(wrapper.text()).toContain('2 task lists sync.')
+    expect(wrapper.text()).toContain('Review before the first sync')
   })
 
   it('syncs and reports what was added', async () => {

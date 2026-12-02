@@ -62,6 +62,7 @@ class SyncRunnerTest extends TestCase {
 		$list->setListTagName('Tasks');
 		$list->setIsDefault(true);
 		$list->setCreatedAt(1);
+		$list->setFirstSyncedAt(1);
 		$this->syncedLists->insert($list);
 	}
 
@@ -184,7 +185,7 @@ class SyncRunnerTest extends TestCase {
 		$this->assertSame(1, $retry->createdInHabitica, 'the failed task is tried again next time');
 	}
 
-	private function syncSecondList(): int {
+	private function syncSecondList(bool $pending = false): int {
 		$calendarId = $this->createCalendar('work');
 		$list = new SyncedList();
 		$list->setUserId(self::UID);
@@ -193,8 +194,49 @@ class SyncRunnerTest extends TestCase {
 		$list->setListTagName('Work');
 		$list->setIsDefault(false);
 		$list->setCreatedAt(2);
+		$list->setFirstSyncedAt($pending ? null : 2);
 		$this->syncedLists->insert($list);
 		return $calendarId;
+	}
+
+	public function testListAwaitingFirstSyncIsLeftAlone(): void {
+		$work = $this->syncSecondList(pending: true);
+		$this->addTask($work, 'a', 'SUMMARY:Report');
+		$this->habitica->todos['h1'] = ['id' => 'h1', 'text' => 'Slides', 'tags' => ['work-tag']];
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(0, $result->createdInHabitica);
+		$this->assertSame(0, $result->createdInNextcloud);
+		$this->assertSame(['Report'], $this->taskTitles($work));
+		$this->assertCount(1, $this->habitica->todos);
+	}
+
+	public function testPreviewMatchesWhatConfirmingDoes(): void {
+		$work = $this->syncSecondList(pending: true);
+		$this->addTask($work, 'a', 'SUMMARY:Report');
+		$this->addTask($work, 'b', 'SUMMARY:Slides');
+		$this->addTask($work, 'c', "SUMMARY:Old\r\nSTATUS:COMPLETED");
+		$this->habitica->todos['h1'] = ['id' => 'h1', 'text' => 'Report', 'tags' => ['work-tag']];
+		$this->habitica->todos['h2'] = ['id' => 'h2', 'text' => 'Budget', 'tags' => ['work-tag']];
+
+		$plan = $this->runner()->preview(self::UID);
+		$this->assertSame(['h1'], array_column($plan->matches, 'todoId'));
+		$this->assertSame(['Slides'], array_map(fn ($t) => $t->fields->title, $plan->toHabitica));
+		$this->assertCount(1, $plan->toNextcloud);
+		$this->assertSame([], $this->links->findForUser(self::UID), 'previewing changes nothing');
+
+		$result = $this->runner()->run(self::UID, true);
+
+		$this->assertSame(1, $result->linked);
+		$this->assertSame(1, $result->createdInHabitica);
+		$this->assertSame(1, $result->createdInNextcloud);
+		$this->assertSame(['Budget', 'Old', 'Report', 'Slides'], $this->taskTitles($work));
+		$this->assertSame(['Budget', 'Report', 'Slides'], $this->todoTitles());
+		foreach ($this->syncedLists->findForUser(self::UID) as $list) {
+			$this->assertNotNull($list->getFirstSyncedAt());
+		}
+		$this->assertSame([], $this->runner()->preview(self::UID)->matches);
 	}
 
 	/**

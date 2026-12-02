@@ -27,7 +27,20 @@ namespace OCA\Habitica;
  *   connected: bool,
  *   username: string|null,
  *   synced_lists: int,
+ *   pending_lists: int,
  *   last_sync_at: int|null,
+ * }
+ *
+ * @psalm-type HabiticaPreviewItem = array{
+ *   title: string,
+ *   list: string,
+ * }
+ *
+ * @psalm-type HabiticaSyncPreview = array{
+ *   lists: list<string>,
+ *   matched: list<HabiticaPreviewItem>,
+ *   to_habitica: list<HabiticaPreviewItem>,
+ *   to_nextcloud: list<HabiticaPreviewItem>,
  * }
  *
  * @psalm-type HabiticaSyncResult = array{

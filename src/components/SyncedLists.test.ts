@@ -14,7 +14,7 @@ function list(id: number, name: string, synced = false, isDefault = false): Task
 }
 
 async function mountWith(lists: TaskList[]) {
-  ocs.get.mockResolvedValue({ data: lists })
+  ocs.get.mockResolvedValue({ data: { lists: lists } })
   const wrapper = mount(SyncedLists)
   await flushPromises()
   return wrapper
@@ -40,7 +40,9 @@ describe('SyncedLists', () => {
 
   it('syncs a list when it is switched on, keeping the default', async () => {
     const wrapper = await mountWith([list(1, 'Personal', true, true), list(2, 'Work')])
-    ocs.put.mockResolvedValue({ data: [list(1, 'Personal', true, true), list(2, 'Work', true)] })
+    ocs.put.mockResolvedValue({
+      data: { lists: [list(1, 'Personal', true, true), list(2, 'Work', true)] },
+    })
 
     const vm = wrapper.vm as unknown as { toggle: (l: TaskList, s: boolean) => void }
     vm.toggle(list(2, 'Work'), true)
@@ -51,7 +53,7 @@ describe('SyncedLists', () => {
 
   it('stops syncing a list when it is switched off', async () => {
     const wrapper = await mountWith([list(1, 'Personal', true, true), list(2, 'Work', true)])
-    ocs.put.mockResolvedValue({ data: [] })
+    ocs.put.mockResolvedValue({ data: { lists: [] } })
 
     const vm = wrapper.vm as unknown as { toggle: (l: TaskList, s: boolean) => void }
     vm.toggle(list(2, 'Work', true), false)
@@ -62,7 +64,7 @@ describe('SyncedLists', () => {
 
   it('changes the default list', async () => {
     const wrapper = await mountWith([list(1, 'Personal', true, true), list(2, 'Work', true)])
-    ocs.put.mockResolvedValue({ data: [] })
+    ocs.put.mockResolvedValue({ data: { lists: [] } })
 
     const vm = wrapper.vm as unknown as { setDefault: (id: number) => void }
     vm.setDefault(2)
@@ -81,7 +83,7 @@ describe('SyncedLists', () => {
 
   it('creates a Habitica list', async () => {
     const wrapper = await mountWith([])
-    ocs.post.mockResolvedValue({ data: [list(5, 'Habitica', true, true)] })
+    ocs.post.mockResolvedValue({ data: { lists: [list(5, 'Habitica', true, true)] } })
 
     const vm = wrapper.vm as unknown as { createList: () => Promise<void>; lists: TaskList[] }
     await vm.createList()

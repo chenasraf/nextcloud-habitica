@@ -49,11 +49,14 @@ class SyncRunner {
 	}
 
 	/**
+	 * Synced Lists that have never synced are left alone until their First Sync is confirmed; pass
+	 * $confirmFirstSync to link the pairs {@see preview()} found and start syncing them.
+	 *
 	 * @throws NotConnectedException
 	 * @throws InvalidCredentialsException Habitica rejected the stored credentials
 	 * @throws HabiticaException Habitica could not be read at all
 	 */
-	public function run(string $uid): SyncResult {
+	public function run(string $uid, bool $confirmFirstSync = false): SyncResult {
 		$credentials = $this->credentials->get($uid) ?? throw new NotConnectedException();
 
 		$lockPath = 'habitica/sync/' . $uid;
@@ -64,7 +67,7 @@ class SyncRunner {
 		}
 
 		try {
-			$result = $this->sync($uid, $credentials);
+			$result = $this->sync($uid, $credentials, $confirmFirstSync);
 			$this->config->setUserValue($uid, Application::APP_ID, self::KEY_LAST_SYNC, (string)$this->timeFactory->getTime());
 			return $result;
 		} finally {
@@ -77,13 +80,53 @@ class SyncRunner {
 		return $value !== '' ? (int)$value : null;
 	}
 
-	private function sync(string $uid, Credentials $credentials): SyncResult {
-		$result = new SyncResult();
+	/**
+	 * What confirming the First Sync of the user's pending Synced Lists would do.
+	 *
+	 * @throws NotConnectedException
+	 * @throws HabiticaException
+	 */
+	public function preview(string $uid): FirstSyncPlan {
+		$credentials = $this->credentials->get($uid) ?? throw new NotConnectedException();
 		$lists = $this->syncedLists->findForUser($uid);
-		if ($lists === []) {
-			return $result;
+		if (!self::hasPending($lists)) {
+			return new FirstSyncPlan([], [], []);
 		}
+		return $this->plan(new SyncState($lists, $this->openTodos($credentials), $this->links->findForUser($uid)));
+	}
 
+	/**
+	 * @param list<SyncedList> $lists
+	 */
+	private static function hasPending(array $lists): bool {
+		foreach ($lists as $list) {
+			if ($list->getFirstSyncedAt() === null) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private function plan(SyncState $state): FirstSyncPlan {
+		$tasks = [];
+		foreach ($state->lists as $list) {
+			if ($state->isActive($list)) {
+				continue;
+			}
+			foreach ($this->taskLists->tasks($list->getCalendarId()) as $task) {
+				if ($state->linkForTask($task->calendarId, $task->objectUri) === null) {
+					$tasks[] = $task;
+				}
+			}
+		}
+		$todos = array_filter($state->todos, fn (string|int $id): bool => $state->linkForTodo($id) === null, ARRAY_FILTER_USE_KEY);
+		return FirstSyncPlanner::plan($state->lists, $tasks, $todos);
+	}
+
+	/**
+	 * @return array<string, array<array-key, mixed>> by Habitica ID
+	 */
+	private function openTodos(Credentials $credentials): array {
 		$todos = [];
 		foreach ($this->habitica->listTodos($credentials) as $todo) {
 			$id = Json::stringAt($todo, 'id');
@@ -91,8 +134,20 @@ class SyncRunner {
 				$todos[$id] = $todo;
 			}
 		}
+		return $todos;
+	}
 
-		$state = new SyncState($lists, $todos, $this->links->findForUser($uid));
+	private function sync(string $uid, Credentials $credentials, bool $confirmFirstSync): SyncResult {
+		$result = new SyncResult();
+		$lists = $this->syncedLists->findForUser($uid);
+		if ($lists === []) {
+			return $result;
+		}
+
+		$state = new SyncState($lists, $this->openTodos($credentials), $this->links->findForUser($uid));
+		if ($confirmFirstSync && self::hasPending($lists)) {
+			$this->confirmFirstSync($uid, $state, $result);
+		}
 		$this->pushNewTasks($uid, $credentials, $state, $result);
 		$this->pullTodos($uid, $state, $result);
 
@@ -100,10 +155,34 @@ class SyncRunner {
 	}
 
 	/**
+	 * Link the pairs the First Sync found and start syncing the pending lists; the regular passes
+	 * that follow create everything else the preview listed.
+	 */
+	private function confirmFirstSync(string $uid, SyncState $state, SyncResult $result): void {
+		$plan = $this->plan($state);
+		foreach ($plan->matches as $match) {
+			$task = $match['task'];
+			$todo = $state->todos[$match['todoId']] ?? [];
+			$state->addLink($this->link($uid, $task->calendarId, $task->objectUri, $task->uid, $match['todoId'], TaskMapper::todoFields($todo)));
+			$result->linked++;
+		}
+		$now = $this->timeFactory->getTime();
+		foreach ($state->lists as $list) {
+			if (!$state->isActive($list)) {
+				$list->setFirstSyncedAt($now);
+				$this->syncedLists->update($list);
+			}
+		}
+	}
+
+	/**
 	 * Every open task without a Link gets a To-Do, tagged with its Synced List's List Tag.
 	 */
 	private function pushNewTasks(string $uid, Credentials $credentials, SyncState $state, SyncResult $result): void {
 		foreach ($state->lists as $list) {
+			if (!$state->isActive($list)) {
+				continue;
+			}
 			$listTagId = $list->getListTagId();
 			if ($listTagId === null) {
 				continue;
@@ -148,7 +227,7 @@ class SyncRunner {
 			$link = $state->linkForTodo($habiticaId);
 
 			if ($link !== null) {
-				if ($taggedList !== null && $taggedList->getCalendarId() !== $link->getCalendarId()) {
+				if ($taggedList !== null && $state->isActive($taggedList) && $taggedList->getCalendarId() !== $link->getCalendarId()) {
 					$this->move($link, $taggedList, $result);
 				}
 				continue;
@@ -162,8 +241,9 @@ class SyncRunner {
 			}
 
 			$fields = TaskMapper::todoFields($todo);
+			// A To-Do belonging in a list whose First Sync isn't confirmed waits for it.
 			$target = $taggedList ?? $state->defaultList();
-			if ($target === null || $fields->title === '') {
+			if ($target === null || !$state->isActive($target) || $fields->title === '') {
 				continue;
 			}
 

@@ -14,6 +14,8 @@ use OCA\Habitica\ResponseDefinitions;
 use OCA\Habitica\Service\CredentialStore;
 use OCA\Habitica\Service\NotConnectedException;
 use OCA\Habitica\Sync\SyncRunner;
+use OCA\Habitica\Sync\TaskMapper;
+use OCA\Habitica\Tasks\TaskListStore;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\ApiRoute;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
@@ -28,6 +30,7 @@ use OCP\IRequest;
  * @psalm-api
  * @psalm-import-type HabiticaStatus from ResponseDefinitions
  * @psalm-import-type HabiticaSyncResult from ResponseDefinitions
+ * @psalm-import-type HabiticaSyncPreview from ResponseDefinitions
  */
 final class SyncController extends OCSController {
 	public function __construct(
@@ -37,6 +40,7 @@ final class SyncController extends OCSController {
 		private CredentialStore $credentials,
 		private SyncedListMapper $syncedLists,
 		private SyncRunner $runner,
+		private TaskListStore $taskLists,
 		private IL10N $l10n,
 	) {
 		parent::__construct($appName, $request);
@@ -68,8 +72,73 @@ final class SyncController extends OCSController {
 	#[NoAdminRequired]
 	public function sync(): DataResponse {
 		$uid = $this->requireUser();
+		$result = $this->guard(fn () => $this->runner->run($uid));
+		return new DataResponse(['result' => $result->toArray(), 'status' => $this->currentStatus()]);
+	}
+
+	/**
+	 * Preview the First Sync of task lists that have not synced yet
+	 *
+	 * @return DataResponse<Http::STATUS_OK, HabiticaSyncPreview, array{}>
+	 * @throws OCSBadRequestException No Habitica account is connected, or Habitica rejected its credentials
+	 * @throws OCSException Habitica could not be reached
+	 *
+	 * 200: Preview returned; empty when no task list is waiting
+	 */
+	#[ApiRoute(verb: 'GET', url: '/api/first-sync')]
+	#[NoAdminRequired]
+	public function preview(): DataResponse {
+		$uid = $this->requireUser();
+		$plan = $this->guard(fn () => $this->runner->preview($uid));
+
+		$names = [];
+		foreach ($this->taskLists->writableTaskLists($uid) as $list) {
+			$names[$list['id']] = $list['name'];
+		}
+		$listName = fn (int $calendarId): string => $names[$calendarId] ?? '';
+
+		$pending = [];
+		foreach ($this->syncedLists->findForUser($uid) as $list) {
+			if ($list->getFirstSyncedAt() === null) {
+				$pending[] = $listName($list->getCalendarId());
+			}
+		}
+
+		return new DataResponse([
+			'lists' => $pending,
+			'matched' => array_map(fn (array $m) => ['title' => $m['task']->fields->title, 'list' => $listName($m['task']->calendarId)], $plan->matches),
+			'to_habitica' => array_map(fn ($task) => ['title' => $task->fields->title, 'list' => $listName($task->calendarId)], $plan->toHabitica),
+			'to_nextcloud' => array_map(fn (array $item) => ['title' => TaskMapper::todoFields($item['todo'])->title, 'list' => $listName($item['list']->getCalendarId())], $plan->toNextcloud),
+		]);
+	}
+
+	/**
+	 * Confirm the First Sync of task lists that have not synced yet, and sync
+	 *
+	 * @return DataResponse<Http::STATUS_OK, array{result: HabiticaSyncResult, status: HabiticaStatus}, array{}>
+	 * @throws OCSBadRequestException No Habitica account is connected, or Habitica rejected its credentials
+	 * @throws OCSException Habitica could not be reached
+	 *
+	 * 200: First Sync done, or a sync was already running
+	 */
+	#[ApiRoute(verb: 'POST', url: '/api/first-sync')]
+	#[NoAdminRequired]
+	public function confirm(): DataResponse {
+		$uid = $this->requireUser();
+		$result = $this->guard(fn () => $this->runner->run($uid, true));
+		return new DataResponse(['result' => $result->toArray(), 'status' => $this->currentStatus()]);
+	}
+
+	/**
+	 * @template T
+	 * @param callable(): T $action
+	 * @return T
+	 * @throws OCSBadRequestException
+	 * @throws OCSException
+	 */
+	private function guard(callable $action): mixed {
 		try {
-			$result = $this->runner->run($uid);
+			return $action();
 		} catch (NotConnectedException) {
 			throw new OCSBadRequestException($this->l10n->t('Connect your Habitica account first.'));
 		} catch (InvalidCredentialsException) {
@@ -77,7 +146,6 @@ final class SyncController extends OCSController {
 		} catch (HabiticaException) {
 			throw new OCSException($this->l10n->t('Habitica could not be reached. Please try again later.'), Http::STATUS_BAD_GATEWAY);
 		}
-		return new DataResponse(['result' => $result->toArray(), 'status' => $this->currentStatus()]);
 	}
 
 	/**
@@ -86,10 +154,12 @@ final class SyncController extends OCSController {
 	private function currentStatus(): array {
 		$uid = $this->requireUser();
 		$connected = $this->credentials->get($uid) !== null;
+		$lists = $connected ? $this->syncedLists->findForUser($uid) : [];
 		return [
 			'connected' => $connected,
 			'username' => $connected ? $this->credentials->getUsername($uid) : null,
-			'synced_lists' => $connected ? count($this->syncedLists->findForUser($uid)) : 0,
+			'synced_lists' => count($lists),
+			'pending_lists' => count(array_filter($lists, fn ($list) => $list->getFirstSyncedAt() === null)),
 			'last_sync_at' => $connected ? $this->runner->lastSyncAt($uid) : null,
 		];
 	}

@@ -30,6 +30,9 @@ Integrates Habitica into Nextcloud Tasks
 	<dependencies>
 		<nextcloud min-version="29" max-version="36"/>
 	</dependencies>
+	<background-jobs>
+		<job>OCA\Habitica\BackgroundJob\ReconcileJob</job>
+	</background-jobs>
 	<repair-steps>
 		<post-migration>
 			<step>OCA\Habitica\Migration\EnsureTablesRepairStep</step>

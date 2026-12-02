@@ -78,6 +78,7 @@ class SyncRunnerTest extends TestCase {
 		$this->syncedLists->deleteForUser(self::UID);
 		$this->links->deleteForUser(self::UID);
 		Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'last_sync_at');
+		Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'last_sync_error');
 	}
 
 	private function createCalendar(string $uri): int {
@@ -545,6 +546,27 @@ class SyncRunnerTest extends TestCase {
 		$this->runner()->run(self::UID);
 
 		$this->assertSame([], $this->habitica->deleted);
+	}
+
+	public function testFailureIsRecordedUntilASyncSucceeds(): void {
+		$this->habitica->failure = new \OCA\Habitica\Habitica\InvalidCredentialsException('nope', 401);
+		try {
+			$this->runner()->run(self::UID);
+			$this->fail('Expected the sync to fail');
+		} catch (\OCA\Habitica\Habitica\InvalidCredentialsException) {
+		}
+		$this->assertSame(['code' => 'invalid_credentials', 'at' => 1_800_000_000], $this->runner()->lastError(self::UID));
+
+		$this->habitica->failure = new \OCA\Habitica\Habitica\HabiticaException('down', 503);
+		try {
+			$this->runner()->run(self::UID);
+		} catch (\OCA\Habitica\Habitica\HabiticaException) {
+		}
+		$this->assertSame('unreachable', $this->runner()->lastError(self::UID)['code'] ?? null);
+
+		$this->habitica->failure = null;
+		$this->runner()->run(self::UID);
+		$this->assertNull($this->runner()->lastError(self::UID));
 	}
 
 	public function testConcurrentRunIsSkipped(): void {

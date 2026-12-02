@@ -15,6 +15,7 @@ const connected: SyncStatus = {
   username: 'hero',
   synced_lists: 2,
   pending_lists: 0,
+  last_error: null,
   last_sync_at: null,
 }
 
@@ -70,6 +71,15 @@ describe('DashboardView', () => {
 
     expect(wrapper.text()).toContain('2 task lists sync.')
     expect(wrapper.text()).toContain('Review before the first sync')
+  })
+
+  it('explains why the last sync failed', async () => {
+    const wrapper = await mountWith({
+      ...connected,
+      last_error: { code: 'invalid_credentials', at: 1 },
+    })
+
+    expect(wrapper.text()).toContain('Habitica no longer accepts your User ID and API Token')
   })
 
   it('syncs and reports what was added', async () => {

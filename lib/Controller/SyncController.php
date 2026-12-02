@@ -161,6 +161,7 @@ final class SyncController extends OCSController {
 			'synced_lists' => count($lists),
 			'pending_lists' => count(array_filter($lists, fn ($list) => $list->getFirstSyncedAt() === null)),
 			'last_sync_at' => $connected ? $this->runner->lastSyncAt($uid) : null,
+			'last_error' => $connected ? $this->runner->lastError($uid) : null,
 		];
 	}
 

@@ -23,7 +23,12 @@ class FakeHabiticaClient extends HabiticaClient {
 	public function __construct() {
 	}
 
+	public ?HabiticaException $failure = null;
+
 	public function listTodos(Credentials $credentials): array {
+		if ($this->failure !== null) {
+			throw $this->failure;
+		}
 		return array_values($this->todos);
 	}
 

@@ -87,7 +87,8 @@
                     "username",
                     "synced_lists",
                     "pending_lists",
-                    "last_sync_at"
+                    "last_sync_at",
+                    "last_error"
                 ],
                 "properties": {
                     "connected": {
@@ -109,6 +110,28 @@
                         "type": "integer",
                         "format": "int64",
                         "nullable": true
+                    },
+                    "last_error": {
+                        "type": "object",
+                        "nullable": true,
+                        "required": [
+                            "code",
+                            "at"
+                        ],
+                        "properties": {
+                            "code": {
+                                "type": "string",
+                                "enum": [
+                                    "invalid_credentials",
+                                    "unreachable",
+                                    "failed"
+                                ]
+                            },
+                            "at": {
+                                "type": "integer",
+                                "format": "int64"
+                            }
+                        }
                     }
                 }
             },

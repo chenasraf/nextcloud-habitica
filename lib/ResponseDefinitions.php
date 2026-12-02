@@ -29,6 +29,7 @@ namespace OCA\Habitica;
  *   synced_lists: int,
  *   pending_lists: int,
  *   last_sync_at: int|null,
+ *   last_error: array{code: 'invalid_credentials'|'unreachable'|'failed', at: int}|null,
  * }
  *
  * @psalm-type HabiticaPreviewItem = array{

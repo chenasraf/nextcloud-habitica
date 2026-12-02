@@ -43,6 +43,10 @@
         {{ syncing ? strings.syncing : strings.syncNow }}
       </NcButton>
 
+      <NcNoteCard v-if="lastError && !message" type="warning" class="mt-16">
+        <p>{{ lastError }}</p>
+      </NcNoteCard>
+
       <NcNoteCard v-if="message" :type="messageType" class="mt-16">
         <p>{{ message }}</p>
         <ul v-if="errors.length" class="errors">
@@ -84,6 +88,7 @@ export interface SyncStatus {
   synced_lists: number
   pending_lists: number
   last_sync_at: number | null
+  last_error: { code: 'invalid_credentials' | 'unreachable' | 'failed'; at: number } | null
 }
 
 export interface SyncResult {
@@ -130,6 +135,7 @@ export default defineComponent({
         synced_lists: 0,
         pending_lists: 0,
         last_sync_at: null,
+        last_error: null,
       } as SyncStatus,
       previewDismissed: false,
       message: '',
@@ -159,6 +165,27 @@ export default defineComponent({
     }
   },
   computed: {
+    lastError(): string {
+      switch (this.status.last_error?.code) {
+        case 'invalid_credentials':
+          return t(
+            'habitica',
+            'The last sync failed because Habitica no longer accepts your User ID and API Token. Connect your account again in the settings.',
+          )
+        case 'unreachable':
+          return t(
+            'habitica',
+            'The last sync could not reach Habitica. It will be tried again automatically.',
+          )
+        case 'failed':
+          return t(
+            'habitica',
+            'The last sync failed. It will be tried again automatically; if this keeps happening, ask your administrator to check the server log.',
+          )
+        default:
+          return ''
+      }
+    },
     pendingLine(): string {
       return n(
         'habitica',

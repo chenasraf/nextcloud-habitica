@@ -34,6 +34,7 @@ use Psr\Log\LoggerInterface;
  */
 class SyncRunner {
 	private const KEY_LAST_SYNC = 'last_sync_at';
+	private const KEY_LAST_ERROR = 'last_sync_error';
 
 	public function __construct(
 		private CredentialStore $credentials,
@@ -70,7 +71,11 @@ class SyncRunner {
 		try {
 			$result = $this->sync($uid, $credentials, $confirmFirstSync);
 			$this->config->setUserValue($uid, Application::APP_ID, self::KEY_LAST_SYNC, (string)$this->timeFactory->getTime());
+			$this->config->deleteUserValue($uid, Application::APP_ID, self::KEY_LAST_ERROR);
 			return $result;
+		} catch (\Exception $e) {
+			$this->recordError($uid, $e);
+			throw $e;
 		} finally {
 			$this->locking->releaseLock($lockPath, ILockingProvider::LOCK_EXCLUSIVE);
 		}
@@ -79,6 +84,31 @@ class SyncRunner {
 	public function lastSyncAt(string $uid): ?int {
 		$value = $this->config->getUserValue($uid, Application::APP_ID, self::KEY_LAST_SYNC);
 		return $value !== '' ? (int)$value : null;
+	}
+
+	/**
+	 * Why the most recent sync failed, until one succeeds again. The reason is a code, since a
+	 * background sync has no language to phrase it in.
+	 *
+	 * @return array{code: 'invalid_credentials'|'unreachable'|'failed', at: int}|null
+	 */
+	public function lastError(string $uid): ?array {
+		$stored = Json::asArray(json_decode($this->config->getUserValue($uid, Application::APP_ID, self::KEY_LAST_ERROR), true));
+		$code = Json::stringAt($stored, 'code');
+		$at = $stored['at'] ?? null;
+		if (!in_array($code, ['invalid_credentials', 'unreachable', 'failed'], true) || !is_int($at)) {
+			return null;
+		}
+		return ['code' => $code, 'at' => $at];
+	}
+
+	private function recordError(string $uid, \Exception $e): void {
+		$code = match (true) {
+			$e instanceof InvalidCredentialsException => 'invalid_credentials',
+			$e instanceof HabiticaException => 'unreachable',
+			default => 'failed',
+		};
+		$this->config->setUserValue($uid, Application::APP_ID, self::KEY_LAST_ERROR, json_encode(['code' => $code, 'at' => $this->timeFactory->getTime()], JSON_THROW_ON_ERROR));
 	}
 
 	/**

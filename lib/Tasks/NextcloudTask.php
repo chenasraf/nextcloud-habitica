@@ -30,6 +30,10 @@ final readonly class NextcloudTask {
 		return !$this->completed && !$this->cancelled;
 	}
 
+	public function withFields(TaskFields $fields): self {
+		return new self($this->calendarId, $this->objectUri, $this->uid, $fields, $this->completed, $this->cancelled, $this->parentUid, $this->lastModified, $this->dueTime);
+	}
+
 	public function isSubtask(): bool {
 		return $this->parentUid !== null;
 	}

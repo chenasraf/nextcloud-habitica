@@ -32,6 +32,7 @@ class WebhookService {
 	private const LABEL = 'Nextcloud task sync';
 	private const ROUTE = 'habitica.webhook.receive';
 	private const TOKEN_PLACEHOLDER = 'TOKEN';
+	private const OPTIONS = ['created' => true, 'updated' => true, 'deleted' => true, 'scored' => true, 'checklistScored' => true];
 
 	public function __construct(
 		private HabiticaClient $habitica,
@@ -63,7 +64,7 @@ class WebhookService {
 				'label' => self::LABEL,
 				'type' => 'taskActivity',
 				'enabled' => true,
-				'options' => ['created' => true, 'updated' => true, 'deleted' => true, 'scored' => true],
+				'options' => self::OPTIONS,
 			]);
 			return $this->setState($uid, self::STATE_REGISTERED);
 		}
@@ -74,6 +75,12 @@ class WebhookService {
 		}
 		if (($ours['enabled'] ?? true) !== true) {
 			$changes['enabled'] = true;
+		}
+		$options = Json::asArray($ours['options'] ?? null);
+		foreach (self::OPTIONS as $option => $on) {
+			if (($options[$option] ?? false) !== $on) {
+				$changes['options'] = self::OPTIONS;
+			}
 		}
 		if ($changes !== []) {
 			$this->habitica->updateWebhook($credentials, Json::stringAt($ours, 'id') ?? '', $changes);

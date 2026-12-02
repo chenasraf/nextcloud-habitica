@@ -16,6 +16,7 @@ use OCA\Habitica\Service\ActivityLog;
 use OCA\Habitica\Service\CreatedTags;
 use OCA\Habitica\Service\CredentialStore;
 use OCA\Habitica\Service\UserPreferences;
+use OCA\Habitica\Sync\ChecklistSync;
 use OCA\Habitica\Sync\PairSync;
 use OCA\Habitica\Sync\SyncGuard;
 use OCA\Habitica\Sync\TaskPusher;
@@ -26,6 +27,7 @@ use OCP\IConfig;
 use OCP\IDBConnection;
 use OCP\IUserManager;
 use OCP\Lock\ILockingProvider;
+use OCP\Security\ISecureRandom;
 use OCP\Server;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -87,7 +89,7 @@ class TaskPusherTest extends TestCase {
 			$taskLists,
 			$credentials,
 			$this->habitica,
-			new PairSync($this->links, $taskLists, new UserPreferences(Server::get(IConfig::class)), $this->syncedLists, new CreatedTags(Server::get(IConfig::class)), $this->activityLog($time), $time),
+			new PairSync($this->links, $taskLists, new UserPreferences(Server::get(IConfig::class)), $this->syncedLists, new CreatedTags(Server::get(IConfig::class)), $this->activityLog($time), new ChecklistSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), $time, Server::get(ISecureRandom::class)), $time),
 			new UserPreferences(Server::get(IConfig::class)),
 			$this->activityLog($time),
 			Server::get(ILockingProvider::class),
@@ -173,6 +175,31 @@ class TaskPusherTest extends TestCase {
 
 		$this->assertSame([$id], $this->habitica->deleted);
 		$this->assertSame([], $this->links->findForUser(self::UID));
+	}
+
+	public function testSubtaskChangesReachTheChecklistRightAway(): void {
+		$this->putTask('a', 'SUMMARY:Groceries');
+		$this->pusher->push($this->calendarId, 'a.ics', false);
+		$id = (string)array_key_first($this->habitica->todos);
+
+		$this->putTask('b', "SUMMARY:Milk\r\nRELATED-TO:a");
+		$this->pusher->push($this->calendarId, 'b.ics', false);
+		$this->assertSame(['add:Milk'], $this->habitica->checklistCalls);
+
+		$this->putTask('b', "SUMMARY:Milk\r\nRELATED-TO:a\r\nSTATUS:COMPLETED", false);
+		$this->pusher->push($this->calendarId, 'b.ics', false);
+		$this->assertTrue($this->habitica->todos[$id]['checklist'][0]['completed']);
+
+		$this->putTask('c', "SUMMARY:Oat\r\nRELATED-TO:b");
+		$this->pusher->push($this->calendarId, 'c.ics', false);
+		$this->assertSame("---\n- [x] Milk\n  - [ ] Oat", $this->habitica->todos[$id]['notes'], 'a deeper Subtask lands in the notes');
+
+		$this->backend->deleteCalendarObject($this->calendarId, 'c.ics', CalDavBackend::CALENDAR_TYPE_CALENDAR, true);
+		$this->backend->deleteCalendarObject($this->calendarId, 'b.ics', CalDavBackend::CALENDAR_TYPE_CALENDAR, true);
+		$this->pusher->push($this->calendarId, 'b.ics', true);
+		$this->assertCount(1, $this->habitica->todos[$id]['checklist'], 'a done item disappearing only drops its Link');
+		$this->assertSame([], $this->links->findForParent(self::UID, $id));
+		$this->assertSame('', $this->habitica->todos[$id]['notes']);
 	}
 
 	public function testWritesMadeBySyncAreIgnored(): void {

@@ -9,13 +9,16 @@ namespace OCA\Habitica\Sync;
 
 use OCA\Habitica\BackgroundJob\SyncUserJob;
 use OCA\Habitica\Db\Activity;
+use OCA\Habitica\Db\Link;
 use OCA\Habitica\Db\LinkMapper;
 use OCA\Habitica\Db\SyncedList;
 use OCA\Habitica\Db\SyncedListMapper;
+use OCA\Habitica\Habitica\Credentials;
 use OCA\Habitica\Habitica\HabiticaClient;
 use OCA\Habitica\Service\ActivityLog;
 use OCA\Habitica\Service\CredentialStore;
 use OCA\Habitica\Service\UserPreferences;
+use OCA\Habitica\Tasks\NextcloudTask;
 use OCA\Habitica\Tasks\TaskListStore;
 use OCA\Habitica\Util\Json;
 use OCP\BackgroundJob\IJobList;
@@ -75,9 +78,21 @@ class TaskPusher {
 			$this->pairs->beginPass($uid, $habitica, $credentials);
 			$result = new SyncResult();
 			$calendarId = $list->getCalendarId();
+			$tz = $this->preferences->timezone($uid);
+			$difficulty = $this->preferences->difficultyMap($uid);
+			$listTasks = Subtasks::withOutlines($this->taskLists->tasks($calendarId, $tz, $difficulty));
+			$subtasks = new Subtasks($listTasks);
 			$data = $removed ? null : $this->taskLists->taskData($calendarId, $objectUri);
-			$task = $data !== null ? TaskMapper::fromVTodo($calendarId, $objectUri, $data, time(), $this->preferences->timezone($uid), $this->preferences->difficultyMap($uid)) : null;
+			$task = $data !== null ? TaskMapper::fromVTodo($calendarId, $objectUri, $data, time(), $tz, $difficulty) : null;
 			$link = $this->links->findForTask($uid, $calendarId, $objectUri);
+
+			if ($link?->isChecklistItem() === true || ($link === null && $task?->isSubtask() === true)) {
+				$this->pushParent($habitica, $credentials, $uid, $link, $task, $listTasks, $subtasks, $result);
+				return;
+			}
+			if ($task !== null) {
+				$task = $task->withFields($task->fields->withOutline($subtasks->outline($task->uid)));
+			}
 
 			if ($link === null) {
 				$listTagId = $list->getListTagId();
@@ -92,8 +107,9 @@ class TaskPusher {
 				}
 				$new = $this->pairs->newTodo($uid, $task, $listTagId);
 				$created = $habitica->createTodo($credentials, $new['todo']);
-				$this->pairs->link($uid, $calendarId, $objectUri, $task->uid, Json::stringAt($created, 'id') ?? '', $task->fields, $new['appReminder']);
+				$newLink = $this->pairs->link($uid, $calendarId, $objectUri, $task->uid, Json::stringAt($created, 'id') ?? '', $task->fields, $new['appReminder']);
 				$this->activity->record($uid, Activity::ADDED_TO_HABITICA, $task->fields->title);
+				$this->pairs->syncChecklist($habitica, $credentials, $newLink, $subtasks->children($task->uid), $created, $result);
 				return;
 			}
 
@@ -104,13 +120,53 @@ class TaskPusher {
 				}
 				return;
 			}
-			$this->pairs->merge($habitica, $credentials, $link, $task, $todo, $result);
+			$this->pairs->merge($habitica, $credentials, $link, $task, $todo, $result, $subtasks, $this->links->findForParent($uid, $link->getHabiticaId()));
 		} catch (\Exception $e) {
 			$this->logger->info('Could not push a task change to Habitica right away; a full sync is queued', ['uid' => $uid, 'exception' => $e]);
 			$this->queueFullSync($uid);
 		} finally {
 			SyncGuard::leave($uid);
 			$this->locking->releaseLock($lockPath, ILockingProvider::LOCK_EXCLUSIVE);
+		}
+	}
+
+	/**
+	 * A Subtask changed: sync the checklist and outline of the top-level task it belongs to.
+	 *
+	 * @param list<NextcloudTask> $listTasks Every task of the task list, with outlines
+	 * @throws \Exception
+	 */
+	private function pushParent(HabiticaClient $habitica, Credentials $credentials, string $uid, ?Link $link, ?NextcloudTask $task, array $listTasks, Subtasks $subtasks, SyncResult $result): void {
+		$byUid = [];
+		foreach ($listTasks as $candidate) {
+			$byUid[$candidate->uid] = $candidate;
+		}
+
+		$root = null;
+		if ($task !== null) {
+			$root = $byUid[$task->uid] ?? $task;
+			$seen = [];
+			while ($root->parentUid !== null && isset($byUid[$root->parentUid]) && !isset($seen[$root->uid])) {
+				$seen[$root->uid] = true;
+				$root = $byUid[$root->parentUid];
+			}
+			$rootLink = $this->links->findForTask($uid, $root->calendarId, $root->objectUri);
+		} else {
+			$parentId = $link?->getParentId();
+			$rootLink = $parentId !== null ? $this->links->findForTodo($uid, $parentId) : null;
+			foreach ($listTasks as $candidate) {
+				if ($rootLink !== null && $candidate->objectUri === $rootLink->getObjectUri()) {
+					$root = $candidate;
+				}
+			}
+		}
+		if ($root === null || $rootLink === null || $rootLink->isChecklistItem()) {
+			return;
+		}
+
+		$todo = $habitica->getTodo($credentials, $rootLink->getHabiticaId());
+		if ($todo !== null) {
+			$this->pairs->merge($habitica, $credentials, $rootLink, $root, $todo, $result, $subtasks, $this->links->findForParent($uid, $rootLink->getHabiticaId()));
 		}
 	}
 

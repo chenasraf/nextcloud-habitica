@@ -42,6 +42,8 @@ final class MergePlanner {
 			$habiticaChanged = $habiticaHashes[$field] !== $base;
 
 			$habiticaWins = match (true) {
+				// The outline mirrors Subtasks that only exist in Nextcloud.
+				$field === TaskFields::OUTLINE => false,
 				$habiticaChanged && !$nextcloudChanged => true,
 				$nextcloudChanged && !$habiticaChanged => false,
 				// Both changed, or the Baseline matches neither side: the most recent edit wins,

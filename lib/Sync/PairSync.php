@@ -39,6 +39,7 @@ class PairSync {
 		private SyncedListMapper $syncedLists,
 		private CreatedTags $createdTags,
 		private ActivityLog $activity,
+		private ChecklistSync $checklist,
 		private ITimeFactory $timeFactory,
 	) {
 	}
@@ -141,21 +142,28 @@ class PairSync {
 	 * completing a To-Do completes its task.
 	 *
 	 * @param array<array-key, mixed> $todo
+	 * @param Subtasks|null $subtasks The task list's Subtasks, with the task's outline already among its
+	 *                                fields; without them the checklist and the outline are left as they are
+	 * @param list<Link> $itemLinks The Links of the To-Do's Checklist Items
 	 * @throws HabiticaException
 	 * @throws \RuntimeException The task could not be read back for updating
 	 */
-	public function merge(HabiticaClient $habitica, Credentials $credentials, Link $link, NextcloudTask $task, array $todo, SyncResult $result): void {
+	public function merge(HabiticaClient $habitica, Credentials $credentials, Link $link, NextcloudTask $task, array $todo, SyncResult $result, ?Subtasks $subtasks = null, array $itemLinks = []): void {
 		if ($task->cancelled || $task->isSubtask()) {
 			return;
 		}
 		$uid = $link->getUserId();
 		$tz = $this->preferences->timezone($uid);
+		$todoFields = TaskMapper::todoFields($todo, $tz, $link->getAppReminder(), $this->tagBooks[$uid] ?? null);
+		if ($subtasks === null) {
+			$task = $task->withFields($task->fields->withOutline($todoFields->outline));
+		}
 
 		$plan = MergePlanner::plan(
 			$link->baselineHashes(),
 			$task->fields,
 			$task->lastModified,
-			TaskMapper::todoFields($todo, $tz, $link->getAppReminder(), $this->tagBooks[$uid] ?? null),
+			$todoFields,
 			TaskMapper::todoModified($todo),
 		);
 
@@ -170,6 +178,21 @@ class PairSync {
 			$link->setSyncedAt($this->timeFactory->getTime());
 			$this->links->update($link);
 		}
+
+		if ($subtasks !== null) {
+			$this->checklist->sync($habitica, $credentials, $link, $subtasks->children($task->uid), $itemLinks, $todo, $result);
+		}
+	}
+
+	/**
+	 * Bring the checklist of a pair linked during this pass in step with the task's Subtasks.
+	 *
+	 * @param list<NextcloudTask> $subtasks The task's first-level Subtasks
+	 * @param array<array-key, mixed> $todo
+	 * @throws HabiticaException
+	 */
+	public function syncChecklist(HabiticaClient $habitica, Credentials $credentials, Link $link, array $subtasks, array $todo, SyncResult $result): void {
+		$this->checklist->sync($habitica, $credentials, $link, $subtasks, [], $todo, $result);
 	}
 
 	/**
@@ -194,6 +217,7 @@ class PairSync {
 			$this->activity->record($link->getUserId(), Activity::TRASHED, $task->fields->title);
 		}
 
+		$this->links->deleteForParent($link->getUserId(), $link->getHabiticaId());
 		$this->links->delete($link);
 		$result->unlinked++;
 	}

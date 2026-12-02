@@ -11,8 +11,11 @@ use OCA\Habitica\Util\Json;
 use OCP\AppFramework\Db\Entity;
 
 /**
- * The record that one Nextcloud task and one Habitica task are the same thing.
+ * The record that one Nextcloud task and one Habitica task are the same thing, or that one Subtask
+ * and one Checklist Item are.
  *
+ * @method string|null getParentId()
+ * @method void setParentId(?string $parentId)
  * @method string getUserId()
  * @method void setUserId(string $userId)
  * @method int getCalendarId()
@@ -36,6 +39,7 @@ use OCP\AppFramework\Db\Entity;
  */
 class Link extends Entity {
 	public const TYPE_TODO = 'todo';
+	public const TYPE_CHECKLIST_ITEM = 'checklist_item';
 
 	protected string $userId = '';
 	protected int $calendarId = 0;
@@ -46,6 +50,8 @@ class Link extends Entity {
 	protected ?string $baseline = null;
 	/** The reminder moment the app added to the To-Do at the task's due time, if any */
 	protected ?string $appReminder = null;
+	/** For a Checklist Item, the Habitica ID of its To-Do */
+	protected ?string $parentId = null;
 	protected int $syncedAt = 0;
 	protected int $createdAt = 0;
 
@@ -53,6 +59,10 @@ class Link extends Entity {
 		$this->addType('calendarId', 'integer');
 		$this->addType('syncedAt', 'integer');
 		$this->addType('createdAt', 'integer');
+	}
+
+	public function isChecklistItem(): bool {
+		return $this->habiticaType === self::TYPE_CHECKLIST_ITEM;
 	}
 
 	/**

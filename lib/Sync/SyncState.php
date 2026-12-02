@@ -26,6 +26,8 @@ final class SyncState {
 	private array $existingLinks;
 	/** @var array<int, true> Links changed during the pass, by object ID */
 	private array $touched = [];
+	/** @var array<string, list<Link>> Checklist Item Links by the Habitica ID of their To-Do */
+	private array $itemLinks = [];
 
 	/**
 	 * @param list<SyncedList> $lists Every Synced List, including those still waiting for their First Sync
@@ -37,8 +39,14 @@ final class SyncState {
 		public readonly array $todos,
 		array $links,
 	) {
-		$this->existingLinks = $links;
+		$this->existingLinks = [];
 		foreach ($links as $link) {
+			$parentId = $link->getParentId();
+			if ($link->isChecklistItem() && $parentId !== null) {
+				$this->itemLinks[$parentId][] = $link;
+				continue;
+			}
+			$this->existingLinks[] = $link;
 			$this->addLink($link);
 		}
 		foreach ($todos as $id => $todo) {
@@ -70,6 +78,13 @@ final class SyncState {
 	 */
 	public function touch(Link $link): void {
 		$this->touched[spl_object_id($link)] = true;
+	}
+
+	/**
+	 * @return list<Link>
+	 */
+	public function itemLinks(string $todoId): array {
+		return $this->itemLinks[$todoId] ?? [];
 	}
 
 	public function linkForTask(int $calendarId, string $objectUri): ?Link {

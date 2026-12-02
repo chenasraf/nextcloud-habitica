@@ -146,6 +146,43 @@ class HabiticaClient {
 	}
 
 	/**
+	 * @return array<array-key, mixed> The To-Do with the new item at the end of its checklist
+	 * @throws HabiticaException
+	 */
+	public function addChecklistItem(Credentials $credentials, string $todoId, string $text): array {
+		return Json::asArray($this->request($credentials, 'POST', 'tasks/' . rawurlencode($todoId) . '/checklist', ['text' => $text]));
+	}
+
+	/**
+	 * @throws HabiticaException
+	 */
+	public function renameChecklistItem(Credentials $credentials, string $todoId, string $itemId, string $text): void {
+		$this->request($credentials, 'PUT', 'tasks/' . rawurlencode($todoId) . '/checklist/' . rawurlencode($itemId), ['text' => $text]);
+	}
+
+	/**
+	 * Tick the item off, or untick it when it is ticked.
+	 *
+	 * @throws HabiticaException
+	 */
+	public function toggleChecklistItem(Credentials $credentials, string $todoId, string $itemId): void {
+		$this->request($credentials, 'POST', 'tasks/' . rawurlencode($todoId) . '/checklist/' . rawurlencode($itemId) . '/score', []);
+	}
+
+	/**
+	 * @throws HabiticaException
+	 */
+	public function deleteChecklistItem(Credentials $credentials, string $todoId, string $itemId): void {
+		try {
+			$this->request($credentials, 'DELETE', 'tasks/' . rawurlencode($todoId) . '/checklist/' . rawurlencode($itemId));
+		} catch (HabiticaException $e) {
+			if ($e->getCode() !== 404) {
+				throw $e;
+			}
+		}
+	}
+
+	/**
 	 * @param array<string, mixed> $changes
 	 * @throws HabiticaException
 	 */

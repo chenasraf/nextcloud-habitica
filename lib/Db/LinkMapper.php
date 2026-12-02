@@ -42,6 +42,38 @@ class LinkMapper extends QBMapper {
 		return $this->findEntities($qb)[0] ?? null;
 	}
 
+	/**
+	 * The Links of a To-Do's Checklist Items.
+	 *
+	 * @return list<Link>
+	 */
+	public function findForParent(string $uid, string $habiticaId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($uid)))
+			->andWhere($qb->expr()->eq('parent_id', $qb->createNamedParameter($habiticaId)))
+			->orderBy('id');
+		return $this->findEntities($qb);
+	}
+
+	public function findForTodo(string $uid, string $habiticaId): ?Link {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($uid)))
+			->andWhere($qb->expr()->eq('habitica_id', $qb->createNamedParameter($habiticaId)));
+		return $this->findEntities($qb)[0] ?? null;
+	}
+
+	public function deleteForParent(string $uid, string $habiticaId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete($this->getTableName())
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($uid)))
+			->andWhere($qb->expr()->eq('parent_id', $qb->createNamedParameter($habiticaId)));
+		$qb->executeStatement();
+	}
+
 	public function deleteForUser(string $uid): void {
 		$qb = $this->db->getQueryBuilder();
 		$qb->delete($this->getTableName())

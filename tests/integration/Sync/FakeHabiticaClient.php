@@ -112,6 +112,41 @@ class FakeHabiticaClient extends HabiticaClient {
 		return ['delta' => $sign] + $this->stats;
 	}
 
+	/** @var list<string> */
+	public array $checklistCalls = [];
+
+	public function addChecklistItem(Credentials $credentials, string $todoId, string $text): array {
+		$this->checklistCalls[] = 'add:' . $text;
+		$this->todos[$todoId]['checklist'][] = ['id' => 'item-' . $this->nextId++, 'text' => $text, 'completed' => false];
+		return $this->todos[$todoId];
+	}
+
+	public function renameChecklistItem(Credentials $credentials, string $todoId, string $itemId, string $text): void {
+		$this->checklistCalls[] = 'rename:' . $text;
+		$this->editItem($todoId, $itemId, fn (array $item): array => ['text' => $text] + $item);
+	}
+
+	public function toggleChecklistItem(Credentials $credentials, string $todoId, string $itemId): void {
+		$this->checklistCalls[] = 'toggle:' . $itemId;
+		$this->editItem($todoId, $itemId, fn (array $item): array => ['completed' => !$item['completed']] + $item);
+	}
+
+	public function deleteChecklistItem(Credentials $credentials, string $todoId, string $itemId): void {
+		$this->checklistCalls[] = 'delete:' . $itemId;
+		$this->todos[$todoId]['checklist'] = array_values(array_filter($this->todos[$todoId]['checklist'] ?? [], fn (array $item) => $item['id'] !== $itemId));
+	}
+
+	/**
+	 * @param \Closure(array): array $change
+	 */
+	private function editItem(string $todoId, string $itemId, \Closure $change): void {
+		foreach ($this->todos[$todoId]['checklist'] ?? [] as $i => $item) {
+			if ($item['id'] === $itemId) {
+				$this->todos[$todoId]['checklist'][$i] = $change($item);
+			}
+		}
+	}
+
 	/** @var array{exp: float, gp: float, lvl: int} */
 	public array $stats = ['exp' => 100.0, 'gp' => 50.0, 'lvl' => 3];
 

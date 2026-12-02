@@ -210,17 +210,18 @@ class SyncRunner {
 			$this->confirmFirstSync($uid, $state, $result);
 		}
 		$tasks = [];
+		$subtasks = [];
 		foreach ($state->lists as $list) {
 			if ($state->isActive($list)) {
-				foreach ($this->taskLists->tasks($list->getCalendarId(), $tz, $this->preferences->difficultyMap($uid)) as $task) {
-					$tasks[] = $task;
-				}
+				$listTasks = Subtasks::withOutlines($this->taskLists->tasks($list->getCalendarId(), $tz, $this->preferences->difficultyMap($uid)));
+				$subtasks[$list->getCalendarId()] = new Subtasks($listTasks);
+				array_push($tasks, ...$listTasks);
 			}
 		}
 
-		$this->pushNewTasks($uid, $credentials, $state, $tasks, $result);
-		$this->pullTodos($uid, $state, $result);
-		$this->mergeLinked($uid, $credentials, $state, $tasks, $result);
+		$this->pushNewTasks($uid, $credentials, $state, $tasks, $subtasks, $result);
+		$this->pullTodos($uid, $credentials, $state, $result);
+		$this->mergeLinked($uid, $credentials, $state, $tasks, $subtasks, $result);
 
 		return $result;
 	}
@@ -231,8 +232,9 @@ class SyncRunner {
 	 * rules of ADR 0004 apply.
 	 *
 	 * @param list<NextcloudTask> $tasks Every task in the active Synced Lists
+	 * @param array<int, Subtasks> $subtasks By task list
 	 */
-	private function mergeLinked(string $uid, Credentials $credentials, SyncState $state, array $tasks, SyncResult $result): void {
+	private function mergeLinked(string $uid, Credentials $credentials, SyncState $state, array $tasks, array $subtasks, SyncResult $result): void {
 		$byKey = [];
 		foreach ($tasks as $task) {
 			$byKey[$task->calendarId . '/' . $task->objectUri] = $task;
@@ -269,7 +271,7 @@ class SyncRunner {
 				if ($task === null || $todo === null) {
 					$this->pairs->delete($this->habitica, $credentials, $link, $task, $todo, $result);
 				} else {
-					$this->pairs->merge($this->habitica, $credentials, $link, $task, $todo, $result);
+					$this->pairs->merge($this->habitica, $credentials, $link, $task, $todo, $result, $subtasks[$calendarId] ?? null, $state->itemLinks($link->getHabiticaId()));
 				}
 			} catch (InvalidCredentialsException $e) {
 				throw $e;
@@ -319,8 +321,9 @@ class SyncRunner {
 	 * Every open task without a Link gets a To-Do, tagged with its Synced List's List Tag.
 	 *
 	 * @param list<NextcloudTask> $tasks Every task in the active Synced Lists
+	 * @param array<int, Subtasks> $subtasks By task list
 	 */
-	private function pushNewTasks(string $uid, Credentials $credentials, SyncState $state, array $tasks, SyncResult $result): void {
+	private function pushNewTasks(string $uid, Credentials $credentials, SyncState $state, array $tasks, array $subtasks, SyncResult $result): void {
 		$tagByCalendar = [];
 		foreach ($state->lists as $list) {
 			$tagByCalendar[$list->getCalendarId()] = $list->getListTagId();
@@ -337,8 +340,10 @@ class SyncRunner {
 
 			$existing = $state->todoByAlias(TaskMapper::alias($task->uid));
 			if ($existing !== null) {
-				$state->addLink($this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, Json::stringAt($existing, 'id') ?? '', $this->pairs->todoFields($uid, $existing)));
+				$link = $this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, Json::stringAt($existing, 'id') ?? '', $this->pairs->todoFields($uid, $existing));
+				$state->addLink($link);
 				$result->linked++;
+				$this->syncChecklist($uid, $credentials, $link, $subtasks[$task->calendarId] ?? null, $task, $existing, $result);
 				continue;
 			}
 
@@ -352,9 +357,11 @@ class SyncRunner {
 				$result->fail($task->fields->title . ': ' . $e->getMessage());
 				continue;
 			}
-			$state->addLink($this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, Json::stringAt($created, 'id') ?? '', $task->fields, $new['appReminder']));
+			$link = $this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, Json::stringAt($created, 'id') ?? '', $task->fields, $new['appReminder']);
+			$state->addLink($link);
 			$result->createdInHabitica++;
 			$this->activity->record($uid, Activity::ADDED_TO_HABITICA, $task->fields->title);
+			$this->syncChecklist($uid, $credentials, $link, $subtasks[$task->calendarId] ?? null, $task, $created, $result);
 		}
 	}
 
@@ -362,7 +369,7 @@ class SyncRunner {
 	 * Every open To-Do without a Link gets a task in the Synced List its List Tag names, or in the
 	 * Default List. A linked task whose To-Do now carries another Synced List's List Tag moves there.
 	 */
-	private function pullTodos(string $uid, SyncState $state, SyncResult $result): void {
+	private function pullTodos(string $uid, Credentials $credentials, SyncState $state, SyncResult $result): void {
 		foreach ($state->todos as $habiticaId => $todo) {
 			$taggedList = $state->listForTags(TaskMapper::todoTags($todo));
 			$link = $state->linkForTodo($habiticaId);
@@ -401,9 +408,29 @@ class SyncRunner {
 				$result->fail($fields->title . ': ' . $e->getMessage());
 				continue;
 			}
-			$state->addLink($this->pairs->link($uid, $target->getCalendarId(), $objectUri, $taskUid, (string)$habiticaId, $fields));
+			$link = $this->pairs->link($uid, $target->getCalendarId(), $objectUri, $taskUid, (string)$habiticaId, $fields);
+			$state->addLink($link);
 			$result->createdInNextcloud++;
 			$this->activity->record($uid, Activity::ADDED_FROM_HABITICA, $fields->title);
+			$this->syncChecklist($uid, $credentials, $link, null, null, $todo, $result);
+		}
+	}
+
+	/**
+	 * Bring the checklist of a pair linked during this pass in step. A failure here leaves the pair
+	 * linked, and the next pass tries again.
+	 *
+	 * @param array<array-key, mixed> $todo
+	 */
+	private function syncChecklist(string $uid, Credentials $credentials, Link $link, ?Subtasks $subtasks, ?NextcloudTask $task, array $todo, SyncResult $result): void {
+		try {
+			$children = $subtasks !== null && $task !== null ? $subtasks->children($task->uid) : [];
+			$this->pairs->syncChecklist($this->habitica, $credentials, $link, $children, $todo, $result);
+		} catch (InvalidCredentialsException $e) {
+			throw $e;
+		} catch (\Exception $e) {
+			$this->logger->warning('Could not sync a checklist', ['uid' => $uid, 'exception' => $e]);
+			$result->fail(($task?->fields->title ?? Json::stringAt($todo, 'text') ?? '') . ': ' . $e->getMessage());
 		}
 	}
 

@@ -14,6 +14,7 @@ use OCA\Habitica\Service\ActivityLog;
 use OCA\Habitica\Service\CreatedTags;
 use OCA\Habitica\Service\CredentialStore;
 use OCA\Habitica\Service\UserPreferences;
+use OCA\Habitica\Sync\ChecklistSync;
 use OCA\Habitica\Sync\PairSync;
 use OCA\Habitica\Sync\SyncRunner;
 use OCA\Habitica\Sync\TaskMapper;
@@ -132,7 +133,7 @@ class SyncRunnerTest extends TestCase {
 			Server::get(IConfig::class),
 			$time,
 			Server::get(ISecureRandom::class),
-			new PairSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), new UserPreferences(Server::get(IConfig::class)), $this->syncedLists, new CreatedTags(Server::get(IConfig::class)), $this->activityLog($time), $time),
+			new PairSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), new UserPreferences(Server::get(IConfig::class)), $this->syncedLists, new CreatedTags(Server::get(IConfig::class)), $this->activityLog($time), new ChecklistSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), $time, Server::get(ISecureRandom::class)), $time),
 			new UserPreferences(Server::get(IConfig::class)),
 			$this->activityLog($time),
 			$this->createMock(LoggerInterface::class),
@@ -720,6 +721,122 @@ class SyncRunnerTest extends TestCase {
 		$this->runner()->run(self::UID);
 
 		$this->assertSame(['list-tag'], $this->habitica->todos[$id]['tags']);
+	}
+
+	/**
+	 * @return list<string> Each Checklist Item as "[x] text" or "[ ] text"
+	 */
+	private function checklist(string $todoId): array {
+		$todo = $this->habitica->todos[$todoId] ?? $this->habitica->completed[$todoId];
+		return array_map(fn (array $item): string => ($item['completed'] ? '[x] ' : '[ ] ') . $item['text'], $todo['checklist'] ?? []);
+	}
+
+	private function itemId(string $todoId, string $text): string {
+		foreach ($this->habitica->todos[$todoId]['checklist'] ?? [] as $item) {
+			if ($item['text'] === $text) {
+				return $item['id'];
+			}
+		}
+		$this->fail("No Checklist Item $text");
+	}
+
+	public function testFirstLevelSubtasksBecomeChecklistItems(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Groceries');
+		$this->addTask($this->calendarId, 'b', "SUMMARY:Milk\r\nRELATED-TO:a");
+		$this->addTask($this->calendarId, 'c', "SUMMARY:Eggs\r\nRELATED-TO:a\r\nSTATUS:COMPLETED");
+
+		$this->runner()->run(self::UID);
+
+		$id = $this->onlyTodoId();
+		$this->assertSame(['[ ] Milk', '[x] Eggs'], $this->checklist($id));
+		$this->runner()->run(self::UID);
+		$this->assertCount(2, $this->checklist($id), 'settled');
+	}
+
+	public function testChecklistChangesInHabiticaReachTheSubtasks(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Groceries');
+		$this->addTask($this->calendarId, 'b', "SUMMARY:Milk\r\nRELATED-TO:a");
+		$this->addTask($this->calendarId, 'c', "SUMMARY:Eggs\r\nRELATED-TO:a");
+		$this->runner()->run(self::UID);
+		$id = $this->onlyTodoId();
+
+		$checklist = $this->habitica->todos[$id]['checklist'];
+		$checklist[0]['completed'] = true;
+		$checklist[1]['text'] = 'Free-range eggs';
+		$checklist[] = ['id' => 'new-item', 'text' => 'Bread', 'completed' => false];
+		$this->habitica->editInApp($id, ['checklist' => $checklist], '2099-01-01T00:00:00.000Z');
+		$this->runner()->run(self::UID);
+
+		$this->assertTrue($this->task('b')->fields->completed);
+		$this->assertSame('Free-range eggs', $this->task('c')->fields->title);
+		$titles = $this->taskTitles($this->calendarId);
+		sort($titles);
+		$this->assertSame(['Bread', 'Free-range eggs', 'Groceries', 'Milk'], $titles);
+		$this->assertSame(0, $this->runner()->run(self::UID)->updatedInHabitica, 'settled');
+	}
+
+	public function testSubtaskChangesInNextcloudReachTheChecklist(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Groceries');
+		$this->addTask($this->calendarId, 'b', "SUMMARY:Milk\r\nRELATED-TO:a");
+		$this->runner()->run(self::UID);
+		$id = $this->onlyTodoId();
+
+		$this->editTask($this->calendarId, 'b', "SUMMARY:Oat milk\r\nRELATED-TO:a\r\nSTATUS:COMPLETED");
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(['[x] Oat milk'], $this->checklist($id));
+	}
+
+	public function testRemovingAnOpenItemRemovesItsCounterpart(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Groceries');
+		$this->addTask($this->calendarId, 'b', "SUMMARY:Milk\r\nRELATED-TO:a");
+		$this->addTask($this->calendarId, 'c', "SUMMARY:Eggs\r\nRELATED-TO:a");
+		$this->runner()->run(self::UID);
+		$id = $this->onlyTodoId();
+
+		$this->backend->deleteCalendarObject($this->calendarId, 'b.ics', forceDeletePermanently: true);
+		$checklist = array_values(array_filter($this->habitica->todos[$id]['checklist'], fn (array $item) => $item['text'] !== 'Eggs'));
+		$this->habitica->editInApp($id, ['checklist' => $checklist], '2099-01-01T00:00:00.000Z');
+		$this->runner()->run(self::UID);
+
+		$this->assertSame([], $this->checklist($id));
+		$this->assertSame(['Groceries'], $this->taskTitles($this->calendarId));
+	}
+
+	public function testDeeperSubtasksGoInTheNotesAndNeverComeBack(): void {
+		$this->addTask($this->calendarId, 'a', "SUMMARY:Move house\r\nDESCRIPTION:By Friday");
+		$this->addTask($this->calendarId, 'b', "SUMMARY:Pack\r\nRELATED-TO:a");
+		$this->addTask($this->calendarId, 'c', "SUMMARY:Books\r\nRELATED-TO:b\r\nSTATUS:COMPLETED");
+		$this->addTask($this->calendarId, 'd', "SUMMARY:Paperbacks\r\nRELATED-TO:c");
+
+		$this->runner()->run(self::UID);
+		$id = $this->onlyTodoId();
+
+		$this->assertSame(['[ ] Pack'], $this->checklist($id));
+		$this->assertSame("By Friday\n\n---\n- [ ] Pack\n  - [x] Books\n    - [ ] Paperbacks", $this->habitica->todos[$id]['notes']);
+
+		$this->habitica->editInApp($id, ['notes' => "By Saturday\n\n---\n- [ ] Pack\n  - [x] Books\n    - [ ] Paperbacks"], '2099-01-01T00:00:00.000Z');
+		$this->runner()->run(self::UID);
+		$this->assertSame('By Saturday', $this->task('a')->fields->notes, 'the outline stays out of the task');
+
+		$this->editTask($this->calendarId, 'd', "SUMMARY:Paperbacks\r\nRELATED-TO:c\r\nSTATUS:COMPLETED");
+		$this->runner()->run(self::UID);
+		$this->assertSame("By Saturday\n\n---\n- [ ] Pack\n  - [x] Books\n    - [x] Paperbacks", $this->habitica->todos[$id]['notes']);
+		$this->assertCount(4, $this->taskTitles($this->calendarId), 'no task was made from the outline');
+	}
+
+	public function testMatchingItemsArePairedRatherThanDoubled(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Groceries');
+		$this->runner()->run(self::UID);
+		$id = $this->onlyTodoId();
+
+		$this->habitica->editInApp($id, ['checklist' => [['id' => 'm', 'text' => 'Milk', 'completed' => false]]], '2099-01-01T00:00:00.000Z');
+		$this->addTask($this->calendarId, 'b', "SUMMARY:Milk\r\nRELATED-TO:a");
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(['[ ] Milk'], $this->checklist($id));
+		$this->assertCount(2, $this->taskTitles($this->calendarId));
+		$this->assertSame('m', $this->itemId($id, 'Milk'));
 	}
 
 	public function testActivityRecordsWhatSyncDidAndWhatCompletingEarned(): void {

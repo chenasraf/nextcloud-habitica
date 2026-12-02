@@ -18,8 +18,10 @@ final readonly class TaskFields {
 	public const REMINDERS = 'reminders';
 	public const DIFFICULTY = 'difficulty';
 	public const CATEGORIES = 'categories';
+	/** The Subtasks below the first level ({@see Outline}); only Nextcloud changes it */
+	public const OUTLINE = 'outline';
 
-	public const ALL = [self::TITLE, self::NOTES, self::COMPLETED, self::DUE, self::REMINDERS, self::DIFFICULTY, self::CATEGORIES];
+	public const ALL = [self::TITLE, self::NOTES, self::COMPLETED, self::DUE, self::REMINDERS, self::DIFFICULTY, self::CATEGORIES, self::OUTLINE];
 
 	/** @var list<string> */
 	public array $reminders;
@@ -31,6 +33,7 @@ final readonly class TaskFields {
 	 * @param list<string> $reminders Reminder moments as UTC "YYYY-MM-DDTHH:MM:SSZ"
 	 * @param string|null $difficulty One of {@see DifficultyMap::DIFFICULTIES}
 	 * @param list<string> $categories Category names
+	 * @param string $outline {@see Outline}
 	 */
 	public function __construct(
 		public string $title,
@@ -40,6 +43,7 @@ final readonly class TaskFields {
 		array $reminders = [],
 		public ?string $difficulty = null,
 		array $categories = [],
+		public string $outline = '',
 	) {
 		$reminders = array_values(array_unique($reminders));
 		sort($reminders);
@@ -63,6 +67,7 @@ final readonly class TaskFields {
 			self::REMINDERS => self::hash(implode(',', $this->reminders)),
 			self::DIFFICULTY => self::hash($this->difficulty ?? ''),
 			self::CATEGORIES => self::hash(implode("\n", $this->categories)),
+			self::OUTLINE => self::hash($this->outline),
 		];
 	}
 
@@ -82,7 +87,12 @@ final readonly class TaskFields {
 			reminders: $field === self::REMINDERS ? $source->reminders : $this->reminders,
 			difficulty: $field === self::DIFFICULTY ? $source->difficulty : $this->difficulty,
 			categories: $field === self::CATEGORIES ? $source->categories : $this->categories,
+			outline: $field === self::OUTLINE ? $source->outline : $this->outline,
 		);
+	}
+
+	public function withOutline(string $outline): self {
+		return $this->with(self::OUTLINE, new self('', outline: $outline));
 	}
 
 	private static function hash(string $value): string {

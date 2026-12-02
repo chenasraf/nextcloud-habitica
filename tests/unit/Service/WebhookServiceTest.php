@@ -113,13 +113,25 @@ class WebhookServiceTest extends TestCase {
 	}
 
 	public function testUnknownTokenIsReplaced(): void {
-		$this->remote = [['id' => 'ours', 'url' => self::BASE . 'lost-token', 'enabled' => true]];
+		$this->service->ensure('bob', $this->credentials);
+		$this->remote[0]['url'] = self::BASE . 'lost-token';
+		$this->calls = [];
 
 		$this->service->ensure('alice', $this->credentials);
 
 		$this->assertSame(['update:url'], $this->calls);
-		$this->assertSame(self::BASE . 'token1', $this->remote[0]['url']);
-		$this->assertSame('alice', $this->service->userForToken('token1'));
+		$this->assertSame(self::BASE . 'token2', $this->remote[0]['url']);
+		$this->assertSame('alice', $this->service->userForToken('token2'));
+	}
+
+	public function testAWebhookMissingAnActivityIsUpdated(): void {
+		$this->service->ensure('alice', $this->credentials);
+		unset($this->remote[0]['options']['checklistScored']);
+
+		$this->service->ensure('alice', $this->credentials);
+
+		$this->assertSame(['create', 'update:options'], $this->calls);
+		$this->assertTrue($this->remote[0]['options']['checklistScored']);
 	}
 
 	public function testFailingDeliveriesAreReported(): void {

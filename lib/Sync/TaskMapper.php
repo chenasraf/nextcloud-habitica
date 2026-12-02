@@ -76,7 +76,7 @@ final class TaskMapper {
 		return [
 			'type' => 'todo',
 			'text' => $task->fields->title,
-			'notes' => $task->fields->notes,
+			'notes' => Outline::join($task->fields->notes, $task->fields->outline),
 			'alias' => self::alias($task->uid),
 			'tags' => array_values(array_unique([$listTagId, ...($tags?->tagIds($task->fields->categories) ?? [])])),
 		] + self::todoUpdate($task->fields, [TaskFields::DUE, TaskFields::REMINDERS, TaskFields::DIFFICULTY], $tz, [], $appReminder);
@@ -85,7 +85,7 @@ final class TaskMapper {
 	/**
 	 * A new VTODO for a Habitica To-Do.
 	 */
-	public static function newVTodo(TaskFields $fields, string $uid, \DateTimeInterface $now, \DateTimeZone $tz = new \DateTimeZone('UTC'), DifficultyMap $difficulty = new DifficultyMap()): string {
+	public static function newVTodo(TaskFields $fields, string $uid, \DateTimeInterface $now, \DateTimeZone $tz = new \DateTimeZone('UTC'), DifficultyMap $difficulty = new DifficultyMap(), ?string $parentUid = null): string {
 		$calendar = new VCalendar([
 			'PRODID' => '-//Nextcloud//Habitica//EN',
 		]);
@@ -95,8 +95,15 @@ final class TaskMapper {
 			'CREATED' => $now,
 			'LAST-MODIFIED' => $now,
 			'SUMMARY' => $fields->title,
-			'STATUS' => 'NEEDS-ACTION',
+			'STATUS' => $fields->completed ? 'COMPLETED' : 'NEEDS-ACTION',
 		];
+		if ($fields->completed) {
+			$properties['COMPLETED'] = $now;
+			$properties['PERCENT-COMPLETE'] = 100;
+		}
+		if ($parentUid !== null) {
+			$properties['RELATED-TO'] = $parentUid;
+		}
 		if ($fields->notes !== '') {
 			$properties['DESCRIPTION'] = $fields->notes;
 		}
@@ -174,8 +181,8 @@ final class TaskMapper {
 		if (in_array(TaskFields::TITLE, $fields, true)) {
 			$update['text'] = $values->title;
 		}
-		if (in_array(TaskFields::NOTES, $fields, true)) {
-			$update['notes'] = $values->notes;
+		if (in_array(TaskFields::NOTES, $fields, true) || in_array(TaskFields::OUTLINE, $fields, true)) {
+			$update['notes'] = Outline::join($values->notes, $values->outline);
 		}
 		if (in_array(TaskFields::DUE, $fields, true)) {
 			$midnight = $values->due !== null ? \DateTimeImmutable::createFromFormat('!Y-m-d', $values->due, $tz) : false;
@@ -222,14 +229,17 @@ final class TaskMapper {
 			? (new \DateTimeImmutable('@' . $time))->setTimezone($tz)->format('Y-m-d')
 			: null;
 
+		$notes = Outline::split(Json::stringAt($todo, 'notes') ?? '');
+
 		return new TaskFields(
 			title: Json::stringAt($todo, 'text') ?? '',
-			notes: Json::stringAt($todo, 'notes') ?? '',
+			notes: $notes['notes'],
 			completed: ($todo['completed'] ?? false) === true,
 			due: $due,
 			reminders: array_values(array_filter(self::todoReminders($todo), fn (string $moment): bool => $moment !== $appReminder)),
 			difficulty: DifficultyMap::fromHabiticaPriority($todo['priority'] ?? null),
 			categories: $tags?->categories(self::todoTags($todo)) ?? [],
+			outline: $notes['outline'],
 		);
 	}
 

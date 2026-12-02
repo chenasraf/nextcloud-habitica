@@ -1,0 +1,195 @@
+<?php
+
+declare(strict_types=1);
+
+namespace OCA\Habitica\Tests\Integration\Sync;
+
+use OCA\DAV\CalDAV\CalDavBackend;
+use OCA\Habitica\Db\LinkMapper;
+use OCA\Habitica\Db\SyncedList;
+use OCA\Habitica\Db\SyncedListMapper;
+use OCA\Habitica\Habitica\Credentials;
+use OCA\Habitica\Service\CredentialStore;
+use OCA\Habitica\Sync\SyncRunner;
+use OCA\Habitica\Sync\TaskMapper;
+use OCA\Habitica\Tasks\TaskListStore;
+use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\IConfig;
+use OCP\IDBConnection;
+use OCP\IUserManager;
+use OCP\Lock\ILockingProvider;
+use OCP\Lock\LockedException;
+use OCP\Server;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\TestCase;
+use Psr\Container\ContainerInterface;
+use Psr\Log\LoggerInterface;
+use Sabre\CalDAV\Xml\Property\SupportedCalendarComponentSet;
+
+require_once __DIR__ . '/FakeHabiticaClient.php';
+
+#[Group('DB')]
+class SyncRunnerTest extends TestCase {
+	private const UID = 'habitica-test-runner';
+
+	private CalDavBackend $backend;
+	private SyncedListMapper $syncedLists;
+	private LinkMapper $links;
+	private FakeHabiticaClient $habitica;
+	private int $calendarId;
+	private int $otherCalendarId;
+
+	protected function setUp(): void {
+		$users = Server::get(IUserManager::class);
+		if (!$users->userExists(self::UID)) {
+			$users->createUser(self::UID, 'habitica-test-' . bin2hex(random_bytes(8)));
+		}
+		$this->backend = Server::get(CalDavBackend::class);
+		$db = Server::get(IDBConnection::class);
+		$this->syncedLists = new SyncedListMapper($db);
+		$this->links = new LinkMapper($db);
+		$this->cleanUp();
+
+		$this->calendarId = $this->createCalendar('tasks');
+		$this->otherCalendarId = $this->createCalendar('not-synced');
+		$this->habitica = new FakeHabiticaClient();
+
+		$list = new SyncedList();
+		$list->setUserId(self::UID);
+		$list->setCalendarId($this->calendarId);
+		$list->setListTagId('list-tag');
+		$list->setListTagName('Tasks');
+		$list->setIsDefault(true);
+		$list->setCreatedAt(1);
+		$this->syncedLists->insert($list);
+	}
+
+	protected function tearDown(): void {
+		$this->cleanUp();
+		Server::get(IUserManager::class)->get(self::UID)?->delete();
+	}
+
+	private function cleanUp(): void {
+		foreach ($this->backend->getCalendarsForUser('principals/users/' . self::UID) as $calendar) {
+			$this->backend->deleteCalendar($calendar['id'], true);
+		}
+		$this->syncedLists->deleteForUser(self::UID);
+		$this->links->deleteForUser(self::UID);
+		Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'last_sync_at');
+	}
+
+	private function createCalendar(string $uri): int {
+		return (int)$this->backend->createCalendar('principals/users/' . self::UID, $uri, [
+			'{urn:ietf:params:xml:ns:caldav}supported-calendar-component-set' => new SupportedCalendarComponentSet(['VTODO']),
+		]);
+	}
+
+	private function addTask(int $calendarId, string $uid, string $properties): void {
+		$ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\nBEGIN:VTODO\r\nUID:$uid\r\n"
+			. "DTSTAMP:20261202T100000Z\r\n$properties\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
+		$this->backend->createCalendarObject($calendarId, $uid . '.ics', $ics);
+	}
+
+	private function runner(?ILockingProvider $locking = null): SyncRunner {
+		$credentials = $this->createMock(CredentialStore::class);
+		$credentials->method('get')->willReturn(new Credentials('habitica-id', 'secret'));
+		$time = $this->createMock(ITimeFactory::class);
+		$time->method('getTime')->willReturn(1_800_000_000);
+		return new SyncRunner(
+			$credentials,
+			$this->syncedLists,
+			$this->links,
+			new TaskListStore(Server::get(ContainerInterface::class)),
+			$this->habitica,
+			$locking ?? Server::get(ILockingProvider::class),
+			Server::get(IConfig::class),
+			$time,
+			$this->createMock(LoggerInterface::class),
+		);
+	}
+
+	/**
+	 * @return list<string>
+	 */
+	private function todoTitles(): array {
+		$titles = array_map(fn (array $todo) => (string)$todo['text'], array_values($this->habitica->todos));
+		sort($titles);
+		return $titles;
+	}
+
+	public function testOpenTasksBecomeTaggedTodos(): void {
+		$this->addTask($this->calendarId, 'a', "SUMMARY:Buy milk\r\nDESCRIPTION:Two litres");
+		$this->addTask($this->calendarId, 'b', 'SUMMARY:Call mum');
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(2, $result->createdInHabitica);
+		$this->assertSame(['Buy milk', 'Call mum'], $this->todoTitles());
+		foreach ($this->habitica->todos as $todo) {
+			$this->assertSame(['list-tag'], $todo['tags']);
+		}
+		$this->assertCount(2, $this->links->findForUser(self::UID));
+		$this->assertSame(1_800_000_000, $this->runner()->lastSyncAt(self::UID));
+	}
+
+	public function testRunningAgainCreatesNothingNew(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Buy milk');
+
+		$this->runner()->run(self::UID);
+		$second = $this->runner()->run(self::UID);
+
+		$this->assertSame(0, $second->createdInHabitica);
+		$this->assertCount(1, $this->habitica->todos);
+	}
+
+	public function testSkipsCompletedCancelledUntitledSubtasksAndUnsyncedLists(): void {
+		$this->addTask($this->calendarId, 'done', "SUMMARY:Done\r\nSTATUS:COMPLETED");
+		$this->addTask($this->calendarId, 'cancelled', "SUMMARY:Cancelled\r\nSTATUS:CANCELLED");
+		$this->addTask($this->calendarId, 'untitled', 'DESCRIPTION:no title');
+		$this->addTask($this->calendarId, 'child', "SUMMARY:Child\r\nRELATED-TO:parent");
+		$this->addTask($this->otherCalendarId, 'elsewhere', 'SUMMARY:Elsewhere');
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(0, $result->createdInHabitica);
+		$this->assertSame([], $this->habitica->todos);
+	}
+
+	public function testTodoAlreadyCreatedForTheTaskIsLinkedNotDuplicated(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Buy milk');
+		$this->habitica->todos['existing'] = ['id' => 'existing', 'text' => 'Buy milk', 'alias' => TaskMapper::alias('a')];
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(0, $result->createdInHabitica);
+		$this->assertSame(1, $result->linked);
+		$this->assertSame('existing', $this->links->findForUser(self::UID)[0]->getHabiticaId());
+	}
+
+	public function testOneFailingTaskDoesNotStopTheRest(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Too long');
+		$this->addTask($this->calendarId, 'b', 'SUMMARY:Fine');
+		$this->habitica->failingTitles = ['Too long'];
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(1, $result->createdInHabitica);
+		$this->assertSame(1, $result->failed);
+		$this->assertStringContainsString('Too long', $result->errors[0]);
+
+		$this->habitica->failingTitles = [];
+		$retry = $this->runner()->run(self::UID);
+		$this->assertSame(1, $retry->createdInHabitica, 'the failed task is tried again next time');
+	}
+
+	public function testConcurrentRunIsSkipped(): void {
+		$locking = $this->createMock(ILockingProvider::class);
+		$locking->method('acquireLock')->willThrowException(new LockedException('habitica/sync/' . self::UID));
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Buy milk');
+
+		$result = $this->runner($locking)->run(self::UID);
+
+		$this->assertFalse($result->ran);
+		$this->assertSame([], $this->habitica->todos);
+	}
+}

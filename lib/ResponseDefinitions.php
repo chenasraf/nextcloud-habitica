@@ -22,6 +22,21 @@ namespace OCA\Habitica;
  *   synced: bool,
  *   default: bool,
  * }
+ *
+ * @psalm-type HabiticaStatus = array{
+ *   connected: bool,
+ *   username: string|null,
+ *   synced_lists: int,
+ *   last_sync_at: int|null,
+ * }
+ *
+ * @psalm-type HabiticaSyncResult = array{
+ *   ran: bool,
+ *   created_in_habitica: int,
+ *   linked: int,
+ *   failed: int,
+ *   errors: list<string>,
+ * }
  */
 class ResponseDefinitions {
 }

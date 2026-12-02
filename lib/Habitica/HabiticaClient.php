@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace OCA\Habitica\Habitica;
 
+use OCA\Habitica\Util\Json;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Http\Client\IClientService;
 use OCP\Http\Client\IResponse;
@@ -48,7 +49,7 @@ class HabiticaClient {
 	 * @throws HabiticaException
 	 */
 	public function getUser(Credentials $credentials): array {
-		return self::asArray($this->request($credentials, 'GET', 'user?userFields=auth.local.username,profile.name'));
+		return Json::asArray($this->request($credentials, 'GET', 'user?userFields=auth.local.username,profile.name'));
 	}
 
 	/**
@@ -58,7 +59,37 @@ class HabiticaClient {
 	 */
 	public function getUsername(Credentials $credentials): string {
 		$user = $this->getUser($credentials);
-		return self::stringAt($user, 'auth', 'local', 'username') ?? self::stringAt($user, 'profile', 'name') ?? '';
+		return Json::stringAt($user, 'auth', 'local', 'username') ?? Json::stringAt($user, 'profile', 'name') ?? '';
+	}
+
+	/**
+	 * The account's open To-Dos.
+	 *
+	 * @return list<array<array-key, mixed>>
+	 * @throws HabiticaException
+	 */
+	public function listTodos(Credentials $credentials): array {
+		$todos = [];
+		/** @psalm-suppress MixedAssignment */
+		foreach (Json::asArray($this->request($credentials, 'GET', 'tasks/user?type=todos')) as $todo) {
+			if (is_array($todo) && Json::stringAt($todo, 'id') !== null) {
+				$todos[] = $todo;
+			}
+		}
+		return $todos;
+	}
+
+	/**
+	 * @param array<string, mixed> $todo
+	 * @return array<array-key, mixed> The created To-Do
+	 * @throws HabiticaException
+	 */
+	public function createTodo(Credentials $credentials, array $todo): array {
+		$created = Json::asArray($this->request($credentials, 'POST', 'tasks/user', $todo));
+		if (Json::stringAt($created, 'id') === null) {
+			throw new HabiticaException('Habitica did not return the new To-Do', 0);
+		}
+		return $created;
 	}
 
 	/**
@@ -68,11 +99,11 @@ class HabiticaClient {
 	public function listTags(Credentials $credentials): array {
 		$tags = [];
 		/** @psalm-suppress MixedAssignment */
-		foreach (self::asArray($this->request($credentials, 'GET', 'tags')) as $tag) {
-			$tag = self::asArray($tag);
-			$id = self::stringAt($tag, 'id');
+		foreach (Json::asArray($this->request($credentials, 'GET', 'tags')) as $tag) {
+			$tag = Json::asArray($tag);
+			$id = Json::stringAt($tag, 'id');
 			if ($id !== null) {
-				$tags[] = ['id' => $id, 'name' => self::stringAt($tag, 'name') ?? ''];
+				$tags[] = ['id' => $id, 'name' => Json::stringAt($tag, 'name') ?? ''];
 			}
 		}
 		return $tags;
@@ -83,8 +114,8 @@ class HabiticaClient {
 	 * @throws HabiticaException
 	 */
 	public function createTag(Credentials $credentials, string $name): string {
-		$tag = self::asArray($this->request($credentials, 'POST', 'tags', ['name' => $name]));
-		return self::stringAt($tag, 'id') ?? throw new HabiticaException('Habitica did not return the new tag', 0);
+		$tag = Json::asArray($this->request($credentials, 'POST', 'tags', ['name' => $name]));
+		return Json::stringAt($tag, 'id') ?? throw new HabiticaException('Habitica did not return the new tag', 0);
 	}
 
 	/**
@@ -92,30 +123,6 @@ class HabiticaClient {
 	 */
 	public function renameTag(Credentials $credentials, string $tagId, string $name): void {
 		$this->request($credentials, 'PUT', 'tags/' . rawurlencode($tagId), ['name' => $name]);
-	}
-
-	/**
-	 * @return array<array-key, mixed>
-	 */
-	public static function asArray(mixed $value): array {
-		return is_array($value) ? $value : [];
-	}
-
-	/**
-	 * Reads a non-empty string nested under the given keys, or null when any step is missing.
-	 *
-	 * @param array<array-key, mixed> $data
-	 */
-	public static function stringAt(array $data, string ...$path): ?string {
-		$node = $data;
-		foreach ($path as $key) {
-			if (!is_array($node) || !array_key_exists($key, $node)) {
-				return null;
-			}
-			/** @psalm-suppress MixedAssignment walking untyped JSON one level at a time */
-			$node = $node[$key];
-		}
-		return is_string($node) && $node !== '' ? $node : null;
 	}
 
 	/**
@@ -227,13 +234,13 @@ class HabiticaClient {
 		if (!is_string($body) || $body === '') {
 			return [];
 		}
-		return self::asArray(json_decode($body, true));
+		return Json::asArray(json_decode($body, true));
 	}
 
 	/**
 	 * @param array<array-key, mixed> $decoded
 	 */
 	private function errorMessage(array $decoded, int $status): string {
-		return self::stringAt($decoded, 'message') ?? 'Habitica returned HTTP ' . $status;
+		return Json::stringAt($decoded, 'message') ?? 'Habitica returned HTTP ' . $status;
 	}
 }

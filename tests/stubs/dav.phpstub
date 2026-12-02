@@ -1,6 +1,6 @@
 <?php
 
-// The parts of the DAV app's CalDavBackend Pantry uses for Tasks sync. Their
+// The parts of the DAV app's CalDavBackend used for syncing tasks. Their
 // signatures are the same on every supported server version.
 
 namespace OCA\DAV\CalDAV;
@@ -24,6 +24,9 @@ class CalDavBackend {
 
 	/** @return array<string, mixed>|null */
 	public function getCalendarObject($calendarId, $objectUri, int $calendarType = self::CALENDAR_TYPE_CALENDAR) {}
+
+	/** @return list<array<string, mixed>> */
+	public function getMultipleCalendarObjects($calendarId, array $uris, $calendarType = self::CALENDAR_TYPE_CALENDAR): array {}
 
 	/** @return string */
 	public function createCalendarObject($calendarId, $objectUri, $calendarData, $calendarType = self::CALENDAR_TYPE_CALENDAR) {}

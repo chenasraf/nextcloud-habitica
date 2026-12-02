@@ -57,66 +57,6 @@
     <NcSettingsSection v-if="account.connected && !editing" :name="strings.listsTitle">
       <SyncedLists />
     </NcSettingsSection>
-
-    <NcSettingsSection v-if="account.connected" :name="strings.syncTitle">
-      <p>{{ strings.syncIntro }}</p>
-
-      <div class="mt-16">
-        <label class="sync-direction-label">{{ strings.syncDirectionLabel }}</label>
-        <div class="radio-group mt-8">
-          <label class="radio-option">
-            <input type="radio" v-model="sync.direction" value="both" />
-            <span>{{ strings.syncDirectionBoth }}</span>
-          </label>
-          <label class="radio-option">
-            <input type="radio" v-model="sync.direction" value="caldav-to-habitica" />
-            <span>{{ strings.syncDirectionCalDAVToHabitica }}</span>
-          </label>
-          <label class="radio-option">
-            <input type="radio" v-model="sync.direction" value="habitica-to-caldav" />
-            <span>{{ strings.syncDirectionHabiticaToCalDAV }}</span>
-          </label>
-        </div>
-      </div>
-
-      <div class="row gap-16 align-center mt-16">
-        <NcButton :disabled="sync.syncing" @click="triggerSync">
-          {{ strings.syncButton }}
-        </NcButton>
-        <span>
-          <span v-if="sync.syncing">{{ strings.syncing }}</span>
-        </span>
-      </div>
-
-      <NcNoteCard v-if="sync.flash.message" :type="sync.flash.type" class="mt-12">
-        <p>{{ sync.flash.message }}</p>
-      </NcNoteCard>
-
-      <div v-if="sync.results" class="mt-12">
-        <h3>{{ strings.syncResultsTitle }}</h3>
-
-        <!-- CalDAV to Habitica results -->
-        <div v-if="sync.results.caldav_to_habitica" class="sync-direction-results">
-          <h4>{{ strings.syncCalDAVToHabiticaResults }}</h4>
-          <ul class="sync-results">
-            <li>{{ strings.syncCreated }}: {{ sync.results.caldav_to_habitica.created }}</li>
-            <li>{{ strings.syncFailed }}: {{ sync.results.caldav_to_habitica.failed }}</li>
-            <li>{{ strings.syncSkipped }}: {{ sync.results.caldav_to_habitica.skipped }}</li>
-          </ul>
-        </div>
-
-        <!-- Habitica to CalDAV results -->
-        <div v-if="sync.results.habitica_to_caldav" class="sync-direction-results">
-          <h4>{{ strings.syncHabiticaToCalDAVResults }}</h4>
-          <ul class="sync-results">
-            <li>{{ strings.syncCreated }}: {{ sync.results.habitica_to_caldav.created }}</li>
-            <li>{{ strings.syncUpdated }}: {{ sync.results.habitica_to_caldav.updated }}</li>
-            <li>{{ strings.syncFailed }}: {{ sync.results.habitica_to_caldav.failed }}</li>
-            <li>{{ strings.syncSkipped }}: {{ sync.results.habitica_to_caldav.skipped }}</li>
-          </ul>
-        </div>
-      </div>
-    </NcSettingsSection>
   </div>
 </template>
 
@@ -153,15 +93,6 @@ export default {
       flash: {
         type: 'success', // 'success' | 'error' | 'warning' | 'info'
         message: '',
-      },
-      sync: {
-        syncing: false,
-        direction: 'both',
-        results: null,
-        flash: {
-          type: 'info',
-          message: '',
-        },
       },
       strings: {
         // Titles / headers
@@ -213,25 +144,6 @@ export default {
         saveErr: t('habitica', 'Could not connect your Habitica account.'),
         disconnectErr: t('habitica', 'Could not disconnect your Habitica account.'),
         loadErr: t('habitica', 'Could not load your Habitica account.'),
-
-        // Sync
-        syncTitle: t('habitica', 'Sync Tasks'),
-        syncIntro: t('habitica', 'Sync tasks between CalDAV and Habitica.'),
-        syncDirectionLabel: t('habitica', 'Sync Direction'),
-        syncDirectionBoth: t('habitica', 'Both directions (CalDAV ↔ Habitica)'),
-        syncDirectionCalDAVToHabitica: t('habitica', 'CalDAV → Habitica only'),
-        syncDirectionHabiticaToCalDAV: t('habitica', 'Habitica → CalDAV only'),
-        syncButton: t('habitica', 'Sync Now'),
-        syncing: t('habitica', 'Syncing…'),
-        syncSuccessOk: t('habitica', 'Sync completed successfully.'),
-        syncSuccessErr: t('habitica', 'Sync failed. Please try again.'),
-        syncResultsTitle: t('habitica', 'Sync Results'),
-        syncCalDAVToHabiticaResults: t('habitica', 'CalDAV → Habitica'),
-        syncHabiticaToCalDAVResults: t('habitica', 'Habitica → CalDAV'),
-        syncCreated: t('habitica', 'Created'),
-        syncUpdated: t('habitica', 'Updated'),
-        syncFailed: t('habitica', 'Failed'),
-        syncSkipped: t('habitica', 'Skipped'),
       },
     }
   },
@@ -307,39 +219,6 @@ export default {
         this.saving = false
       }
     },
-    async triggerSync() {
-      try {
-        this.sync.syncing = true
-        this.sync.results = null
-        this.sync.flash = { type: 'info', message: '' }
-
-        const resp = await ocs.post('/sync', {
-          data: {
-            direction: this.sync.direction,
-          },
-        })
-        const data = resp.data
-
-        if (data.success) {
-          // Store results from both directions
-          this.sync.results = {
-            direction: data.direction,
-            caldav_to_habitica: data.caldav_to_habitica || null,
-            habitica_to_caldav: data.habitica_to_caldav || null,
-          }
-          this.sync.flash = { type: 'success', message: this.strings.syncSuccessOk }
-        } else {
-          this.sync.flash = { type: 'error', message: data.error || this.strings.syncSuccessErr }
-        }
-
-        console.log('Sync response:', data)
-      } catch (e) {
-        console.error('Failed to trigger sync', e)
-        this.sync.flash = { type: 'error', message: this.strings.syncSuccessErr }
-      } finally {
-        this.sync.syncing = false
-      }
-    },
   },
 }
 </script>
@@ -393,52 +272,6 @@ export default {
 
   .fields {
     max-width: 420px;
-  }
-
-  .sync-direction-label {
-    display: block;
-    font-weight: bold;
-    margin-bottom: 8px;
-  }
-
-  .radio-group {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .radio-option {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    cursor: pointer;
-
-    input[type='radio'] {
-      cursor: pointer;
-    }
-
-    span {
-      cursor: pointer;
-    }
-  }
-
-  .sync-direction-results {
-    margin-top: 16px;
-
-    h4 {
-      margin: 0 0 8px 0;
-      font-weight: 600;
-      color: var(--color-text-light);
-    }
-  }
-
-  .sync-results {
-    list-style: none;
-    padding-left: 0;
-
-    li {
-      padding: 4px 0;
-    }
   }
 }
 </style>

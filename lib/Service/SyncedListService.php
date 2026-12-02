@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace OCA\Habitica\Service;
 
+use OCA\Habitica\Db\LinkMapper;
 use OCA\Habitica\Db\SyncedList;
 use OCA\Habitica\Db\SyncedListMapper;
 use OCA\Habitica\Habitica\Credentials;
@@ -26,6 +27,7 @@ use Psr\Log\LoggerInterface;
 class SyncedListService {
 	public function __construct(
 		private SyncedListMapper $mapper,
+		private LinkMapper $links,
 		private TaskListStore $taskLists,
 		private CredentialStore $credentials,
 		private HabiticaClient $habitica,
@@ -148,11 +150,12 @@ class SyncedListService {
 	}
 
 	/**
-	 * Forget the user's Synced Lists, e.g. when their Habitica account is disconnected and its List
-	 * Tags no longer apply.
+	 * Forget the user's Synced Lists and Links, e.g. when their Habitica account is disconnected and
+	 * its tags and To-Dos no longer apply.
 	 */
 	public function forget(string $uid): void {
 		$this->mapper->deleteForUser($uid);
+		$this->links->deleteForUser($uid);
 	}
 
 	/**

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\Habitica\Tests\Unit\Service;
 
+use OCA\Habitica\Db\LinkMapper;
 use OCA\Habitica\Db\SyncedList;
 use OCA\Habitica\Db\SyncedListMapper;
 use OCA\Habitica\Habitica\Credentials;
@@ -79,7 +80,7 @@ class SyncedListServiceTest extends TestCase {
 		$time = $this->createMock(ITimeFactory::class);
 		$time->method('getTime')->willReturn(1_800_000_000);
 
-		$this->service = new SyncedListService($mapper, $this->store, $this->credentials, $this->habitica, $time, $this->createMock(LoggerInterface::class));
+		$this->service = new SyncedListService($mapper, $this->createMock(LinkMapper::class), $this->store, $this->credentials, $this->habitica, $time, $this->createMock(LoggerInterface::class));
 
 		$this->taskLists = [
 			['id' => 10, 'name' => 'Personal', 'color' => '#0082c9', 'shared' => false],
@@ -159,6 +160,7 @@ class SyncedListServiceTest extends TestCase {
 		$credentials->method('get')->willReturn(null);
 		$service = new SyncedListService(
 			$this->createMock(SyncedListMapper::class),
+			$this->createMock(LinkMapper::class),
 			$this->store,
 			$credentials,
 			$this->habitica,
@@ -187,6 +189,7 @@ class SyncedListServiceTest extends TestCase {
 		$failing->method('renameTag')->willThrowException(new HabiticaException('down', 0));
 		$service = new SyncedListService(
 			$this->createConfiguredMock(SyncedListMapper::class, ['findForUser' => array_values($this->rows)]),
+			$this->createMock(LinkMapper::class),
 			$this->store,
 			$this->credentials,
 			$failing,
@@ -218,6 +221,7 @@ class SyncedListServiceTest extends TestCase {
 		$this->store->expects($this->never())->method('createTaskList');
 		$service = new SyncedListService(
 			$this->createMock(SyncedListMapper::class),
+			$this->createMock(LinkMapper::class),
 			$this->store,
 			$this->credentials,
 			$habitica,

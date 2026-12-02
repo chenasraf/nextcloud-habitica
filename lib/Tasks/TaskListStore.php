@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Habitica\Tasks;
 
 use OCA\DAV\CalDAV\CalDavBackend;
+use OCA\Habitica\Sync\TaskMapper;
 use Psr\Container\ContainerInterface;
 use Sabre\CalDAV\Xml\Property\SupportedCalendarComponentSet;
 
@@ -92,8 +93,42 @@ class TaskListStore {
 		return array_values(array_filter($property->getValue(), 'is_string'));
 	}
 
+	private static function int(mixed $value): int {
+		return is_numeric($value) ? (int)$value : 0;
+	}
+
 	private static function str(mixed $value): ?string {
 		return is_string($value) && $value !== '' ? $value : null;
+	}
+
+	/**
+	 * Every task in a task list.
+	 *
+	 * @return list<NextcloudTask>
+	 */
+	public function tasks(int $calendarId): array {
+		$uris = [];
+		foreach ($this->backend()->getCalendarObjects($calendarId) as $object) {
+			if (strtolower(self::str($object['component'] ?? null) ?? '') === 'vtodo') {
+				$uris[] = self::str($object['uri'] ?? null) ?? '';
+			}
+		}
+
+		$tasks = [];
+		foreach (array_chunk(array_filter($uris), 100) as $chunk) {
+			foreach ($this->backend()->getMultipleCalendarObjects($calendarId, $chunk) as $object) {
+				$data = self::str($object['calendardata'] ?? null);
+				$uri = self::str($object['uri'] ?? null);
+				if ($data === null || $uri === null) {
+					continue;
+				}
+				$task = TaskMapper::fromVTodo($calendarId, $uri, $data, self::int($object['lastmodified'] ?? null));
+				if ($task !== null) {
+					$tasks[] = $task;
+				}
+			}
+		}
+		return $tasks;
 	}
 
 	/**

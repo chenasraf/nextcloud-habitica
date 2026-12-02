@@ -37,6 +37,7 @@ class EnsureTablesRepairStep implements IRepairStep {
 		$missing = array_filter(
 			[
 				Application::tableName('synced_lists'),
+				Application::tableName('links'),
 			],
 			fn (string $table): bool => !$this->db->tableExists($table),
 		);

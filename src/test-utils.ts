@@ -49,6 +49,7 @@ export const nextcloudL10nMock = {
   getDayNames: () => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
   getDayNamesMin: () => ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'],
   getCanonicalLocale: () => 'en',
+  formatRelativeTime: () => 'a moment ago',
   getLanguage: () => 'en',
 }
 

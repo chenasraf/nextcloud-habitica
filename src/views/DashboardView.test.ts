@@ -1,0 +1,105 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { nextcloudL10nMock } from '@/test-utils'
+import DashboardView, { type SyncResult, type SyncStatus } from './DashboardView.vue'
+
+vi.mock('@nextcloud/l10n', () => nextcloudL10nMock)
+vi.mock('@nextcloud/router', () => ({ generateUrl: (path: string) => '/index.php' + path }))
+
+const ocs = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
+vi.mock('@/axios', () => ({ ocs }))
+
+const connected: SyncStatus = {
+  connected: true,
+  username: 'hero',
+  synced_lists: 2,
+  last_sync_at: null,
+}
+
+function result(overrides: Partial<SyncResult> = {}): SyncResult {
+  return { ran: true, created_in_habitica: 0, linked: 0, failed: 0, errors: [], ...overrides }
+}
+
+async function mountWith(status: SyncStatus) {
+  ocs.get.mockResolvedValue({ data: status })
+  const wrapper = mount(DashboardView)
+  await flushPromises()
+  return wrapper
+}
+
+describe('DashboardView', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  it('points to settings when no account is connected', async () => {
+    const wrapper = await mountWith({ ...connected, connected: false, username: null })
+
+    expect(wrapper.text()).toContain('Connect your Habitica account')
+    expect(wrapper.html()).toContain('/index.php/settings/user/habitica')
+  })
+
+  it('shows who is connected and how many lists sync', async () => {
+    const wrapper = await mountWith(connected)
+
+    expect(wrapper.text()).toContain('Connected to Habitica as hero.')
+    expect(wrapper.text()).toContain('2 task lists sync.')
+    expect(wrapper.text()).toContain('Not synced yet.')
+  })
+
+  it('syncs and reports what was added', async () => {
+    const wrapper = await mountWith(connected)
+    ocs.post.mockResolvedValue({
+      data: {
+        result: result({ created_in_habitica: 3 }),
+        status: { ...connected, last_sync_at: 1 },
+      },
+    })
+
+    await (wrapper.vm as unknown as { syncNow: () => Promise<void> }).syncNow()
+    await flushPromises()
+
+    expect(ocs.post).toHaveBeenCalledWith('/sync')
+    expect(wrapper.text()).toContain('Added 3 tasks to Habitica.')
+  })
+
+  it('says so when everything is already in sync', async () => {
+    const wrapper = await mountWith(connected)
+    ocs.post.mockResolvedValue({ data: { result: result(), status: connected } })
+
+    await (wrapper.vm as unknown as { syncNow: () => Promise<void> }).syncNow()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Everything is already in sync.')
+  })
+
+  it('lists the tasks that failed', async () => {
+    const wrapper = await mountWith(connected)
+    ocs.post.mockResolvedValue({
+      data: {
+        result: result({ created_in_habitica: 1, failed: 1, errors: ['Too long: rejected'] }),
+        status: connected,
+      },
+    })
+
+    await (wrapper.vm as unknown as { syncNow: () => Promise<void> }).syncNow()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('1 task could not be synced:')
+    expect(wrapper.text()).toContain('Too long: rejected')
+  })
+
+  it('shows the server error when syncing fails', async () => {
+    const wrapper = await mountWith(connected)
+    ocs.post.mockRejectedValue({
+      response: { data: { ocs: { meta: { message: 'Habitica could not be reached.' } } } },
+    })
+
+    await (wrapper.vm as unknown as { syncNow: () => Promise<void> }).syncNow()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Habitica could not be reached.')
+  })
+})

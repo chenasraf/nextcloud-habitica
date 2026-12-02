@@ -11,13 +11,12 @@ use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\IRequest;
-use Psr\Log\LoggerInterface;
 
+/** @psalm-api */
 class PageController extends Controller {
 	public function __construct(
 		string $appName,
 		IRequest $request,
-		private LoggerInterface $logger,
 	) {
 		parent::__construct($appName, $request);
 	}

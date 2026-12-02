@@ -1,0 +1,206 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: Chen Asraf <contact@casraf.dev>
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Habitica\Habitica;
+
+use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\Http\Client\IClientService;
+use OCP\Http\Client\IResponse;
+use OCP\ICache;
+use OCP\ICacheFactory;
+use Psr\Log\LoggerInterface;
+
+/**
+ * Talks to the Habitica v3 API on behalf of one Habitica account per call.
+ */
+class HabiticaClient {
+	public const BASE_URL = 'https://habitica.com/api/v3/';
+
+	/**
+	 * Habitica asks third-party tools to identify themselves as "<author's user ID>-<tool name>".
+	 */
+	public const AUTHOR_ID = '00000000-0000-0000-0000-000000000000';
+	public const APP_NAME = 'NextcloudHabitica';
+
+	private const MAX_ATTEMPTS = 3;
+	/** Longest single wait, so a misreported reset time can't stall a request indefinitely. */
+	private const MAX_WAIT_SECONDS = 60;
+	private const RATE_LIMIT_KEY_PREFIX = 'rate-limit-reset-';
+
+	private ICache $cache;
+
+	public function __construct(
+		private IClientService $clientService,
+		ICacheFactory $cacheFactory,
+		private ITimeFactory $timeFactory,
+		private Sleeper $sleeper,
+		private LoggerInterface $logger,
+	) {
+		$this->cache = $cacheFactory->createDistributed('habitica');
+	}
+
+	/**
+	 * @return array<array-key, mixed> The Habitica user, limited to the fields needed to identify it
+	 * @throws HabiticaException
+	 */
+	public function getUser(Credentials $credentials): array {
+		return self::asArray($this->request($credentials, 'GET', 'user?userFields=auth.local.username,profile.name'));
+	}
+
+	/**
+	 * Returns the account's display handle: its username, or its profile name when it has none.
+	 *
+	 * @throws HabiticaException
+	 */
+	public function getUsername(Credentials $credentials): string {
+		$user = $this->getUser($credentials);
+		return self::stringAt($user, 'auth', 'local', 'username') ?? self::stringAt($user, 'profile', 'name') ?? '';
+	}
+
+	/**
+	 * @return array<array-key, mixed>
+	 */
+	public static function asArray(mixed $value): array {
+		return is_array($value) ? $value : [];
+	}
+
+	/**
+	 * Reads a non-empty string nested under the given keys, or null when any step is missing.
+	 *
+	 * @param array<array-key, mixed> $data
+	 */
+	public static function stringAt(array $data, string ...$path): ?string {
+		$node = $data;
+		foreach ($path as $key) {
+			if (!is_array($node) || !array_key_exists($key, $node)) {
+				return null;
+			}
+			/** @psalm-suppress MixedAssignment walking untyped JSON one level at a time */
+			$node = $node[$key];
+		}
+		return is_string($node) && $node !== '' ? $node : null;
+	}
+
+	/**
+	 * Sends a request and returns the `data` member of Habitica's response envelope.
+	 *
+	 * @param array<array-key, mixed>|null $body JSON body for POST/PUT
+	 * @throws HabiticaException
+	 */
+	public function request(Credentials $credentials, string $method, string $path, ?array $body = null): mixed {
+		$method = strtoupper($method);
+		$options = [
+			'http_errors' => false,
+			'timeout' => 30,
+			'headers' => [
+				'x-api-user' => $credentials->userId,
+				'x-api-key' => $credentials->apiToken,
+				'x-client' => self::AUTHOR_ID . '-' . self::APP_NAME,
+				'Accept' => 'application/json',
+			],
+		];
+		if ($body !== null) {
+			$options['headers']['Content-Type'] = 'application/json';
+			$options['body'] = json_encode($body, JSON_THROW_ON_ERROR);
+		}
+
+		$lastError = null;
+		for ($attempt = 1; $attempt <= self::MAX_ATTEMPTS; $attempt++) {
+			$this->waitForRateLimit($credentials->userId);
+
+			try {
+				$response = $this->clientService->newClient()->request($method, self::BASE_URL . $path, $options);
+			} catch (\Exception $e) {
+				$this->logger->warning('Habitica request failed', ['path' => $path, 'attempt' => $attempt, 'exception' => $e]);
+				$lastError = new HabiticaException('Habitica could not be reached', 0, $e);
+				$this->backOff($attempt);
+				continue;
+			}
+
+			$this->recordRateLimit($credentials->userId, $response);
+			$status = $response->getStatusCode();
+			$decoded = $this->decode($response);
+
+			if ($status >= 200 && $status < 300) {
+				return $decoded['data'] ?? null;
+			}
+
+			$message = $this->errorMessage($decoded, $status);
+			if ($status === 401) {
+				throw new InvalidCredentialsException($message, $status);
+			}
+			if ($status === 429) {
+				$lastError = new HabiticaException($message, $status);
+				$this->sleeper->sleep($this->retryAfter($response));
+				continue;
+			}
+			if ($status >= 500) {
+				$lastError = new HabiticaException($message, $status);
+				$this->backOff($attempt);
+				continue;
+			}
+			throw new HabiticaException($message, $status);
+		}
+
+		throw $lastError ?? new HabiticaException('Habitica could not be reached', 0);
+	}
+
+	private function waitForRateLimit(string $habiticaUserId): void {
+		$resetAt = $this->cache->get(self::RATE_LIMIT_KEY_PREFIX . $habiticaUserId);
+		if (!is_int($resetAt)) {
+			return;
+		}
+		$wait = $resetAt - $this->timeFactory->getTime();
+		if ($wait > 0) {
+			$this->sleeper->sleep(min($wait, self::MAX_WAIT_SECONDS));
+		}
+		$this->cache->remove(self::RATE_LIMIT_KEY_PREFIX . $habiticaUserId);
+	}
+
+	private function recordRateLimit(string $habiticaUserId, IResponse $response): void {
+		$remaining = $response->getHeader('X-RateLimit-Remaining');
+		if ($remaining === '' || (int)$remaining > 0) {
+			return;
+		}
+		$resetAt = strtotime($response->getHeader('X-RateLimit-Reset'));
+		if ($resetAt === false) {
+			$resetAt = $this->timeFactory->getTime() + self::MAX_WAIT_SECONDS;
+		}
+		$ttl = max(1, $resetAt - $this->timeFactory->getTime());
+		$this->cache->set(self::RATE_LIMIT_KEY_PREFIX . $habiticaUserId, $resetAt, $ttl);
+	}
+
+	private function retryAfter(IResponse $response): int {
+		$header = $response->getHeader('Retry-After');
+		$seconds = is_numeric($header) ? (int)ceil((float)$header) : self::MAX_WAIT_SECONDS;
+		return max(1, min($seconds, self::MAX_WAIT_SECONDS));
+	}
+
+	private function backOff(int $attempt): void {
+		if ($attempt < self::MAX_ATTEMPTS) {
+			$this->sleeper->sleep(1 << ($attempt - 1));
+		}
+	}
+
+	/**
+	 * @return array<array-key, mixed>
+	 */
+	private function decode(IResponse $response): array {
+		$body = $response->getBody();
+		if (!is_string($body) || $body === '') {
+			return [];
+		}
+		return self::asArray(json_decode($body, true));
+	}
+
+	/**
+	 * @param array<array-key, mixed> $decoded
+	 */
+	private function errorMessage(array $decoded, int $status): string {
+		return self::stringAt($decoded, 'message') ?? 'Habitica returned HTTP ' . $status;
+	}
+}

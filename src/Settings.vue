@@ -1,60 +1,60 @@
 <template>
-  <div id="habitica-content" class="section">
-    <h2>{{ strings.title }}</h2>
+  <div id="habitica-content">
+    <NcSettingsSection :name="strings.accountTitle">
+      <NcLoadingIcon v-if="loading" :size="32" />
 
-    <!-- Info / quick start -->
-    <!-- <NcAppSettingsSection :name="strings.infoTitle">
-</NcAppSettingsSection> -->
+      <div v-else-if="account.connected && !editing" class="account">
+        <p>
+          {{ connectedAs }}
+        </p>
+        <p class="muted mt-8">{{ userIdLine }}</p>
+        <div class="row gap-8 mt-16">
+          <NcButton variant="secondary" @click="startEditing">{{ strings.change }}</NcButton>
+          <NcButton variant="error" :disabled="saving" @click="disconnect">
+            {{ strings.disconnect }}
+          </NcButton>
+        </div>
+      </div>
 
-    <!-- Credentials -->
-    <NcAppSettingsSection :name="strings.credentialsTitle">
-      <p v-html="strings.infoIntro"></p>
+      <form v-else @submit.prevent="save">
+        <p v-html="strings.infoIntro"></p>
+        <ol class="ol">
+          <li v-for="li in strings.gettingStartedList" :key="li" v-html="li"></li>
+        </ol>
 
-      <ol class="ol">
-        <li v-for="li in strings.gettingStartedList" :key="li" v-html="li"></li>
-      </ol>
-
-      <NcNoteCard type="info" class="mt-12">
-        <p v-html="strings.helpNote"></p>
-      </NcNoteCard>
-      <form @submit.prevent="save">
-        <div class="row align-start gap-16">
-          <div style="max-width: 420px; width: 100%">
-            <NcTextField
-              v-model="userId"
-              :label="strings.userIdLabel"
-              :placeholder="strings.userIdPlaceholder"
-              autocomplete="off"
-            />
-            <div class="mt-12"></div>
-            <NcTextField
-              v-model="apiKey"
-              :label="strings.apiKeyLabel"
-              :placeholder="strings.apiKeyPlaceholder"
-              autocomplete="off"
-              type="password"
-            />
-            <p class="mt-12 muted" v-html="strings.privacyNote"></p>
-          </div>
+        <div class="fields mt-12">
+          <NcTextField
+            v-model="form.userId"
+            :label="strings.userIdLabel"
+            :placeholder="strings.userIdPlaceholder"
+            autocomplete="off"
+          />
+          <NcPasswordField
+            v-model="form.apiToken"
+            class="mt-12"
+            :label="strings.apiTokenLabel"
+            :placeholder="strings.apiTokenPlaceholder"
+            autocomplete="off"
+          />
+          <p class="mt-12 muted">{{ strings.privacyNote }}</p>
         </div>
 
-        <div class="row gap-16 align-center mt-16">
-          <NcButton native-type="submit" :disabled="loading" @click="save">{{
-            strings.save
-          }}</NcButton>
-          <span>
-            <span v-if="loading">{{ strings.loading }}</span>
-          </span>
+        <div class="row gap-8 align-center mt-16">
+          <NcButton type="submit" variant="primary" :disabled="!canSave">
+            {{ saving ? strings.checking : strings.connect }}
+          </NcButton>
+          <NcButton v-if="account.connected" variant="tertiary" @click="editing = false">
+            {{ strings.cancel }}
+          </NcButton>
         </div>
       </form>
 
       <NcNoteCard v-if="flash.message" :type="flash.type" class="mt-12">
         <p>{{ flash.message }}</p>
       </NcNoteCard>
-    </NcAppSettingsSection>
+    </NcSettingsSection>
 
-    <!-- Sync -->
-    <NcAppSettingsSection :name="strings.syncTitle">
+    <NcSettingsSection v-if="account.connected" :name="strings.syncTitle">
       <p>{{ strings.syncIntro }}</p>
 
       <div class="mt-16">
@@ -112,62 +112,16 @@
           </ul>
         </div>
       </div>
-    </NcAppSettingsSection>
-
-    <!-- Webhook Debugging -->
-    <NcAppSettingsSection :name="strings.webhookDebugTitle">
-      <p>{{ strings.webhookDebugIntro }}</p>
-
-      <form @submit.prevent="sendWebhook">
-        <div class="row align-start gap-16">
-          <div style="max-width: 600px; width: 100%">
-            <NcTextField
-              v-model="webhook.clientId"
-              :label="strings.webhookClientIdLabel"
-              :placeholder="strings.webhookClientIdPlaceholder"
-              autocomplete="off"
-            />
-            <div class="mt-12"></div>
-            <NcTextField
-              v-model="webhook.webhookId"
-              :label="strings.webhookIdLabel"
-              :placeholder="strings.webhookIdPlaceholder"
-              autocomplete="off"
-            />
-            <div class="mt-12"></div>
-            <label class="textarea-label">{{ strings.webhookPayloadLabel }}</label>
-            <NcTextArea
-              v-model="webhook.payload"
-              :placeholder="strings.webhookPayloadPlaceholder"
-              class="mt-8"
-            />
-            <p class="mt-8 muted">{{ strings.webhookPayloadNote }}</p>
-          </div>
-        </div>
-
-        <div class="row gap-16 align-center mt-16">
-          <NcButton native-type="submit" :disabled="webhook.sending" @click="sendWebhook">{{
-            strings.webhookSend
-          }}</NcButton>
-          <span>
-            <span v-if="webhook.sending">{{ strings.webhookSending }}</span>
-          </span>
-        </div>
-      </form>
-
-      <NcNoteCard v-if="webhook.flash.message" :type="webhook.flash.type" class="mt-12">
-        <p>{{ webhook.flash.message }}</p>
-      </NcNoteCard>
-    </NcAppSettingsSection>
+    </NcSettingsSection>
   </div>
 </template>
 
 <script>
-import NcAppSettingsSection from '@nextcloud/vue/components/NcAppSettingsSection'
 import NcButton from '@nextcloud/vue/components/NcButton'
+import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
-import NcDateTime from '@nextcloud/vue/components/NcDateTime'
-import NcTextArea from '@nextcloud/vue/components/NcTextArea'
+import NcPasswordField from '@nextcloud/vue/components/NcPasswordField'
+import NcSettingsSection from '@nextcloud/vue/components/NcSettingsSection'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 
 import { ocs } from '@/axios'
@@ -176,32 +130,23 @@ import { t } from '@nextcloud/l10n'
 export default {
   name: 'HabiticaSettings',
   components: {
-    NcAppSettingsSection,
     NcButton,
-    NcDateTime,
+    NcLoadingIcon,
     NcNoteCard,
-    NcTextArea,
+    NcPasswordField,
+    NcSettingsSection,
     NcTextField,
   },
   data() {
     return {
-      loading: false,
-      userId: '',
-      apiKey: '',
+      loading: true,
+      saving: false,
+      editing: false,
+      account: { connected: false, user_id: null, username: null },
+      form: { userId: '', apiToken: '' },
       flash: {
         type: 'success', // 'success' | 'error' | 'warning' | 'info'
         message: '',
-      },
-      webhook: {
-        clientId: 'test-client-id',
-        webhookId: 'test-webhook-id',
-        payload:
-          '{\n  "type": "scored",\n  "task": {\n    "id": "abc123",\n    "text": "Test Task"\n  }\n}',
-        sending: false,
-        flash: {
-          type: 'info',
-          message: '',
-        },
       },
       sync: {
         syncing: false,
@@ -214,11 +159,8 @@ export default {
       },
       strings: {
         // Titles / headers
-        title: t('habitica', 'Habitica Integration'),
-        infoTitle: t('habitica', 'Information'),
-        credentialsTitle: t('habitica', 'Credentials'),
+        accountTitle: t('habitica', 'Habitica account'),
 
-        // Info
         infoIntro: t(
           'habitica',
           'Connect your Habitica account to enable syncing. You will need your {bStart}User ID{bEnd} and {bStart}API Token{bEnd}.',
@@ -238,33 +180,32 @@ export default {
             undefined,
             { escape: false },
           ),
-          t('habitica', 'Paste your values below and click Save.'),
+          t('habitica', 'Paste them below and click Connect.'),
         ],
-        helpNote: t(
-          'habitica',
-          'Your credentials are stored securely and used only to communicate with Habitica on your behalf.',
-        ),
 
-        // Fields
         userIdLabel: t('habitica', 'User ID'),
         userIdPlaceholder: t('habitica', 'Paste your Habitica User ID'),
-        apiKeyLabel: t('habitica', 'API Token'),
-        apiKeyPlaceholder: t('habitica', 'Paste your Habitica API Token'),
-
-        // Footer / save
-        save: t('habitica', 'Save'),
-        loading: t('habitica', 'Saving…'),
-
-        // Notes
+        apiTokenLabel: t('habitica', 'API Token'),
+        apiTokenPlaceholder: t('habitica', 'Paste your Habitica API Token'),
         privacyNote: t(
           'habitica',
-          'We will only use these values to make API calls to Habitica. You can revoke the token at any time from Habitica.',
+          'Your API Token is stored encrypted and only used to talk to Habitica for you. You can reset it at any time in Habitica, which disconnects this app.',
         ),
 
-        // Flash
-        savedOk: t('habitica', 'Settings saved successfully.'),
-        savedErr: t('habitica', 'Failed to save settings. Please try again.'),
-        loadErr: t('habitica', 'Failed to load your current settings.'),
+        // TRANSLATORS: Verb, button that links a Habitica account using the entered credentials
+        connect: t('habitica', 'Connect'),
+        checking: t('habitica', 'Checking …'),
+        cancel: t('habitica', 'Cancel'),
+        change: t('habitica', 'Change credentials'),
+        // TRANSLATORS: Verb, button that unlinks the Habitica account
+        disconnect: t('habitica', 'Disconnect'),
+        connected: t('habitica', 'Connected to Habitica.'),
+
+        connectedOk: t('habitica', 'Your Habitica account is connected.'),
+        disconnectedOk: t('habitica', 'Your Habitica account was disconnected.'),
+        saveErr: t('habitica', 'Could not connect your Habitica account.'),
+        disconnectErr: t('habitica', 'Could not disconnect your Habitica account.'),
+        loadErr: t('habitica', 'Could not load your Habitica account.'),
 
         // Sync
         syncTitle: t('habitica', 'Sync Tasks'),
@@ -284,97 +225,79 @@ export default {
         syncUpdated: t('habitica', 'Updated'),
         syncFailed: t('habitica', 'Failed'),
         syncSkipped: t('habitica', 'Skipped'),
-
-        // Webhook Debugging
-        webhookDebugTitle: t('habitica', 'Webhook Debugging'),
-        webhookDebugIntro: t('habitica', 'Test the webhook endpoint by sending custom payloads.'),
-        webhookClientIdLabel: t('habitica', 'X-Client-ID Header'),
-        webhookClientIdPlaceholder: t('habitica', 'test-client-id'),
-        webhookIdLabel: t('habitica', 'X-Webhook-ID Header'),
-        webhookIdPlaceholder: t('habitica', 'test-webhook-id'),
-        webhookPayloadLabel: t('habitica', 'JSON Payload'),
-        webhookPayloadPlaceholder: t('habitica', 'Paste your JSON payload here...'),
-        webhookPayloadNote: t(
-          'habitica',
-          'Enter a valid JSON object to send as the webhook payload.',
-        ),
-        webhookSend: t('habitica', 'Send Webhook'),
-        webhookSending: t('habitica', 'Sending…'),
-        webhookSentOk: t('habitica', 'Webhook sent successfully. Check logs for details.'),
-        webhookSentErr: t('habitica', 'Failed to send webhook. Check console for details.'),
-        webhookInvalidJson: t('habitica', 'Invalid JSON payload. Please check your syntax.'),
       },
     }
+  },
+  computed: {
+    connectedAs() {
+      return this.account.username
+        ? t('habitica', 'Connected to Habitica as {username}.', { username: this.account.username })
+        : this.strings.connected
+    },
+    userIdLine() {
+      return t('habitica', 'User ID: {userId}', { userId: this.account.user_id ?? '' })
+    },
+    canSave() {
+      return !this.saving && this.form.userId.trim() !== '' && this.form.apiToken.trim() !== ''
+    },
   },
   created() {
     this.load()
   },
   methods: {
     async load() {
-      // GET /settings  -> expects OCS envelope with { user_id, api_key }
       try {
         this.loading = true
-        const resp = await ocs.get('/settings')
-        const data = resp.data
-        this.userId = data.user_id ?? ''
-        this.apiKey = data.api_key ?? ''
-        this.flash = { type: 'info', message: '' }
+        const resp = await ocs.get('/account')
+        this.account = resp.data
       } catch (e) {
-        console.error('Failed to load settings', e)
+        console.error('Failed to load Habitica account', e)
         this.flash = { type: 'error', message: this.strings.loadErr }
       } finally {
         this.loading = false
       }
     },
-    async save() {
-      // POST /settings with { data: { user_id, api_key } } (OCS style)
-      try {
-        this.loading = true
-        const payload = {
-          user_id: this.userId.trim() || null,
-          api_key: this.apiKey.trim() || null,
-        }
-        const resp = await ocs.post('/settings', { data: payload })
-        const data = resp.data
-        this.flash = { type: 'success', message: this.strings.savedOk }
-      } catch (e) {
-        console.error('Failed to save settings', e)
-        this.flash = { type: 'error', message: this.strings.savedErr }
-      } finally {
-        this.loading = false
-      }
+    startEditing() {
+      this.form = { userId: this.account.user_id ?? '', apiToken: '' }
+      this.flash = { type: 'info', message: '' }
+      this.editing = true
     },
-    async sendWebhook() {
-      // Parse and validate JSON payload
-      let parsedPayload
-      try {
-        parsedPayload = JSON.parse(this.webhook.payload)
-      } catch (e) {
-        this.webhook.flash = { type: 'error', message: this.strings.webhookInvalidJson }
+    async save() {
+      if (!this.canSave) {
         return
       }
-
-      // Send webhook to our public endpoint
       try {
-        this.webhook.sending = true
-        const resp = await ocs.post(
-          '/webhook',
-          { data: parsedPayload },
-          {
-            headers: {
-              'x-client-id': this.webhook.clientId,
-              'x-webhook-id': this.webhook.webhookId,
-              'Content-Type': 'application/json',
-            },
-          },
-        )
-        console.log('Webhook response:', resp.data)
-        this.webhook.flash = { type: 'success', message: this.strings.webhookSentOk }
+        this.saving = true
+        const resp = await ocs.put('/account', {
+          user_id: this.form.userId.trim(),
+          api_token: this.form.apiToken.trim(),
+        })
+        this.account = resp.data
+        this.form.apiToken = ''
+        this.editing = false
+        this.flash = { type: 'success', message: this.strings.connectedOk }
       } catch (e) {
-        console.error('Failed to send webhook', e)
-        this.webhook.flash = { type: 'error', message: this.strings.webhookSentErr }
+        console.error('Failed to connect Habitica account', e)
+        this.flash = {
+          type: 'error',
+          message: e?.response?.data?.ocs?.meta?.message || this.strings.saveErr,
+        }
       } finally {
-        this.webhook.sending = false
+        this.saving = false
+      }
+    },
+    async disconnect() {
+      try {
+        this.saving = true
+        const resp = await ocs.delete('/account')
+        this.account = resp.data
+        this.form = { userId: '', apiToken: '' }
+        this.flash = { type: 'success', message: this.strings.disconnectedOk }
+      } catch (e) {
+        console.error('Failed to disconnect Habitica account', e)
+        this.flash = { type: 'error', message: this.strings.disconnectErr }
+      } finally {
+        this.saving = false
       }
     },
     async triggerSync() {
@@ -461,10 +384,8 @@ export default {
     padding-left: 2.5em;
   }
 
-  .textarea-label {
-    display: block;
-    font-weight: bold;
-    margin-bottom: 4px;
+  .fields {
+    max-width: 420px;
   }
 
   .sync-direction-label {

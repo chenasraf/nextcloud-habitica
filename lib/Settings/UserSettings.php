@@ -11,6 +11,7 @@ use OCA\Habitica\AppInfo\Application;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\Settings\ISettings;
 
+/** @psalm-api */
 class UserSettings implements ISettings {
 	public function getForm(): TemplateResponse {
 		return new TemplateResponse(Application::APP_ID, 'settings', [

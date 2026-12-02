@@ -7,108 +7,39 @@ declare(strict_types=1);
 
 namespace OCA\Habitica\Service;
 
-use OCA\Habitica\AppInfo\Application;
+use OCA\Habitica\Habitica\HabiticaClient;
+use OCA\Habitica\Habitica\HabiticaException;
 use OCP\Calendar\Exceptions\CalendarException;
 use OCP\Calendar\ICreateFromString;
 use OCP\Calendar\IManager as ICalendarManager;
 use OCP\Constants;
-use OCP\IAppConfig;
-use OCP\Security\ICrypto;
 use Psr\Log\LoggerInterface;
 use Sabre\VObject\Component\VCalendar;
 use Sabre\VObject\Reader;
 
 class HabiticaService {
-	public const BASE_URL = 'https://habitica.com/api/v3/';
-	// Unique client identifier for this Nextcloud integration
-	public const CLIENT_ID = 'a1b2c3d4-e5f6-47a8-b9c0-d1e2f3a4b5c6';
-
 	public function __construct(
 		private LoggerInterface $logger,
-		private IAppConfig $config,
 		private ICalendarManager $calendarManager,
-		private ICrypto $crypto,
+		private CredentialStore $credentialStore,
+		private HabiticaClient $habitica,
 	) {
-		//
 	}
 
 	/**
 	 * @return array|mixed
 	 */
 	public function sendRequest(string $userId, string $method, string $endpoint, mixed $data = null): array {
-		$apiUrl = self::BASE_URL . $endpoint;
-		$habiticaUserId = $this->config->getValueString(Application::APP_ID, 'user_id-' . $userId);
-		$habiticaApiKeyEncrypted = $this->config->getValueString(Application::APP_ID, 'api_key-' . $userId);
-
-		// Decrypt the API key
-		$habiticaApiKey = '';
-		if ($habiticaApiKeyEncrypted !== '') {
-			try {
-				$habiticaApiKey = $this->crypto->decrypt($habiticaApiKeyEncrypted);
-			} catch (\Exception $e) {
-				$this->logger->error('Failed to decrypt Habitica API key', [
-					'userId' => $userId,
-					'error' => $e->getMessage(),
-				]);
-				return [];
-			}
+		$credentials = $this->credentialStore->get($userId);
+		if ($credentials === null) {
+			return ['success' => false, 'message' => 'No Habitica account connected'];
 		}
-
-		$headers = [
-			'x-api-user: ' . $habiticaUserId,
-			'x-api-key: ' . $habiticaApiKey,
-			'x-client: ' . self::CLIENT_ID . '-nextcloud-habitica',
-		];
-
-		// Only add Content-Type for POST/PUT/PATCH requests
-		if (in_array(strtoupper($method), ['POST', 'PUT', 'PATCH'])) {
-			$headers[] = 'Content-Type: application/json';
+		try {
+			$result = $this->habitica->request($credentials, $method, $endpoint, is_array($data) ? $data : null);
+			return ['success' => true, 'data' => $result];
+		} catch (HabiticaException $e) {
+			return ['success' => false, 'message' => $e->getMessage()];
 		}
-
-		$options = [
-			'http' => [
-				'header' => implode("\r\n", $headers),
-				'method' => strtoupper($method),
-				'ignore_errors' => true, // Get response even on error status codes
-				'content' => $data != null ? json_encode($data) : null,
-			],
-		];
-		$context = stream_context_create($options);
-		$this->logger->info('Sending request to Habitica API', ['userId' => $userId, 'endpoint' => $endpoint, 'method' => $method, 'data' => $data]);
-
-		$result = file_get_contents($apiUrl, false, $context);
-
-		if ($result === false) {
-			$this->logger->error('Error sending request to Habitica API', ['userId' => $userId, 'endpoint' => $endpoint]);
-			return [];
-		}
-
-		// Check HTTP response code
-		// Note: $http_response_header is a PHP magic variable created by file_get_contents()
-		$httpCode = 200;
-		$responseHeaders = $http_response_header ?? [];
-		foreach ($responseHeaders as $header) {
-			if (preg_match('/^HTTP\/\d\.\d\s+(\d+)/', $header, $matches)) {
-				$httpCode = (int)$matches[1];
-				break;
-			}
-		}
-
-		$decoded = json_decode($result, true);
-
-		// Log error responses
-		if ($httpCode >= 400) {
-			$this->logger->error('Habitica API returned error', [
-				'userId' => $userId,
-				'endpoint' => $endpoint,
-				'method' => $method,
-				'httpCode' => $httpCode,
-				'response' => $decoded,
-				'rawResponse' => $result,
-			]);
-		}
-
-		return $decoded ?? [];
 	}
 
 	/**

@@ -49,6 +49,13 @@ final class SyncState {
 		$this->linksByTodo[$link->getHabiticaId()] = $link;
 	}
 
+	/**
+	 * @return list<Link>
+	 */
+	public function links(): array {
+		return array_values($this->linksByTodo);
+	}
+
 	public function linkForTask(int $calendarId, string $objectUri): ?Link {
 		return $this->linksByTask[$calendarId . '/' . $objectUri] ?? null;
 	}

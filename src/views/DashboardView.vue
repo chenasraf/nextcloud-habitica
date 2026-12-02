@@ -91,6 +91,9 @@ export interface SyncResult {
   created_in_habitica: number
   created_in_nextcloud: number
   moved: number
+  updated_in_habitica: number
+  updated_in_nextcloud: number
+  completed_in_habitica: number
   linked: number
   failed: number
   errors: string[]
@@ -238,6 +241,37 @@ export default defineComponent({
             'Added %n To-Do from Habitica to your tasks.',
             'Added %n To-Dos from Habitica to your tasks.',
             result.created_in_nextcloud,
+          ),
+        )
+      }
+      if (result.completed_in_habitica > 0) {
+        parts.push(
+          n(
+            'habitica',
+            'Completed %n To-Do in Habitica.',
+            'Completed %n To-Dos in Habitica.',
+            result.completed_in_habitica,
+          ),
+        )
+      }
+      const otherHabiticaUpdates = result.updated_in_habitica - result.completed_in_habitica
+      if (otherHabiticaUpdates > 0) {
+        parts.push(
+          n(
+            'habitica',
+            'Updated %n To-Do in Habitica.',
+            'Updated %n To-Dos in Habitica.',
+            otherHabiticaUpdates,
+          ),
+        )
+      }
+      if (result.updated_in_nextcloud > 0) {
+        parts.push(
+          n(
+            'habitica',
+            'Updated %n task with changes from Habitica.',
+            'Updated %n tasks with changes from Habitica.',
+            result.updated_in_nextcloud,
           ),
         )
       }

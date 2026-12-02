@@ -36,6 +36,55 @@ class FakeHabiticaClient extends HabiticaClient {
 		return $this->todos[$id];
 	}
 
+	/** @var array<string, array<string, mixed>> Completed To-Dos by ID */
+	public array $completed = [];
+	/** @var list<string> "up:<id>" / "down:<id>" in order */
+	public array $scores = [];
+	/** @var list<string> IDs of To-Dos updated */
+	public array $updates = [];
+	public string $now = '2027-01-15T08:00:00.000Z';
+
+	public function listCompletedTodos(Credentials $credentials): array {
+		return array_values($this->completed);
+	}
+
+	public function updateTodo(Credentials $credentials, string $todoId, array $changes): void {
+		$this->updates[] = $todoId;
+		if (isset($this->todos[$todoId])) {
+			$this->todos[$todoId] = $changes + $this->todos[$todoId];
+			$this->todos[$todoId]['updatedAt'] = $this->now;
+		} elseif (isset($this->completed[$todoId])) {
+			$this->completed[$todoId] = $changes + $this->completed[$todoId];
+			$this->completed[$todoId]['updatedAt'] = $this->now;
+		}
+	}
+
+	public function scoreTodo(Credentials $credentials, string $todoId, bool $up): array {
+		$this->scores[] = ($up ? 'up:' : 'down:') . $todoId;
+		if ($up && isset($this->todos[$todoId])) {
+			$this->completed[$todoId] = ['completed' => true, 'updatedAt' => $this->now] + $this->todos[$todoId];
+			unset($this->todos[$todoId]);
+		} elseif (!$up && isset($this->completed[$todoId])) {
+			$this->todos[$todoId] = ['completed' => false, 'updatedAt' => $this->now] + $this->completed[$todoId];
+			unset($this->completed[$todoId]);
+		}
+		return ['delta' => 1, 'exp' => 10, 'gp' => 2];
+	}
+
+	/**
+	 * What a person does in the Habitica app: edit fields, which bumps updatedAt.
+	 *
+	 * @param array<string, mixed> $changes
+	 */
+	public function editInApp(string $todoId, array $changes, string $at): void {
+		if (($changes['completed'] ?? null) === true && isset($this->todos[$todoId])) {
+			$this->completed[$todoId] = $changes + ['updatedAt' => $at] + $this->todos[$todoId];
+			unset($this->todos[$todoId]);
+			return;
+		}
+		$this->todos[$todoId] = $changes + ['updatedAt' => $at] + $this->todos[$todoId];
+	}
+
 	public function listTags(Credentials $credentials): array {
 		return $this->tags;
 	}

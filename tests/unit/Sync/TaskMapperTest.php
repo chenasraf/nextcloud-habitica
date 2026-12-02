@@ -104,7 +104,54 @@ class TaskMapperTest extends TestCase {
 
 	public function testTodoFields(): void {
 		$this->assertEquals(new TaskFields('Buy milk', 'note'), TaskMapper::todoFields(['text' => 'Buy milk', 'notes' => 'note']));
+		$this->assertEquals(new TaskFields('Buy milk', '', true), TaskMapper::todoFields(['text' => 'Buy milk', 'completed' => true]));
 		$this->assertEquals(new TaskFields('', ''), TaskMapper::todoFields(['text' => null]));
+	}
+
+	public function testApplyingFieldsKeepsEverythingElse(): void {
+		$ics = self::ics("SUMMARY:Buy milk\r\nDESCRIPTION:old\r\nDUE;VALUE=DATE:20261205\r\nCATEGORIES:errands\r\nPRIORITY:1\r\n");
+		$now = new \DateTimeImmutable('@1800000000');
+
+		$updated = TaskMapper::applyToVTodo($ics, new TaskFields('Buy oat milk', 'new', true), ['title', 'completed'], $now);
+
+		$this->assertNotNull($updated);
+		$task = TaskMapper::fromVTodo(1, 'a.ics', $updated, 0);
+		$this->assertEquals(new TaskFields('Buy oat milk', 'old', true), $task?->fields, 'notes were not asked for');
+		$this->assertStringContainsString('DUE;VALUE=DATE:20261205', $updated);
+		$this->assertStringContainsString('CATEGORIES:errands', $updated);
+		$this->assertStringContainsString('PRIORITY:1', $updated);
+		$this->assertStringContainsString('STATUS:COMPLETED', $updated);
+		$this->assertStringContainsString('PERCENT-COMPLETE:100', $updated);
+		$this->assertStringContainsString('LAST-MODIFIED:20270115T080000Z', $updated);
+	}
+
+	public function testReopeningClearsTheCompletion(): void {
+		$ics = self::ics("SUMMARY:x\r\nSTATUS:COMPLETED\r\nCOMPLETED:20261201T100000Z\r\nPERCENT-COMPLETE:100\r\n");
+
+		$updated = TaskMapper::applyToVTodo($ics, new TaskFields('x'), ['completed'], new \DateTimeImmutable());
+
+		$task = TaskMapper::fromVTodo(1, 'a.ics', (string)$updated, 0);
+		$this->assertTrue($task?->isOpen());
+		$this->assertStringNotContainsString('PERCENT-COMPLETE', (string)$updated);
+	}
+
+	public function testClearingNotesRemovesTheDescription(): void {
+		$updated = TaskMapper::applyToVTodo(self::ics("SUMMARY:x\r\nDESCRIPTION:gone\r\n"), new TaskFields('x', ''), ['notes'], new \DateTimeImmutable());
+
+		$this->assertStringNotContainsString('DESCRIPTION', (string)$updated);
+	}
+
+	public function testTodoUpdateHoldsOnlyTextFields(): void {
+		$values = new TaskFields('Title', 'Notes', true);
+
+		$this->assertSame(['text' => 'Title'], TaskMapper::todoUpdate($values, ['title', 'completed']));
+		$this->assertSame(['notes' => 'Notes'], TaskMapper::todoUpdate($values, ['notes']));
+		$this->assertSame([], TaskMapper::todoUpdate($values, ['completed']));
+	}
+
+	public function testTodoModified(): void {
+		$this->assertSame(1800000000, TaskMapper::todoModified(['updatedAt' => '2027-01-15T08:00:00.000Z']));
+		$this->assertSame(0, TaskMapper::todoModified([]));
 	}
 
 	public function testHashesChangeOnlyForTheChangedField(): void {

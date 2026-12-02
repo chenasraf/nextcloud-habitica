@@ -322,6 +322,110 @@ class SyncRunnerTest extends TestCase {
 		$this->assertSame([], $this->taskTitles($this->calendarId));
 	}
 
+	private function editTask(int $calendarId, string $uid, string $properties): void {
+		$ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\nBEGIN:VTODO\r\nUID:$uid\r\n"
+			. "DTSTAMP:20261202T100000Z\r\n$properties\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
+		$this->backend->updateCalendarObject($calendarId, $uid . '.ics', $ics);
+	}
+
+	private function onlyTodoId(): string {
+		$ids = array_merge(array_keys($this->habitica->todos), array_keys($this->habitica->completed));
+		$this->assertCount(1, $ids);
+		return (string)$ids[0];
+	}
+
+	private function task(string $uid): \OCA\Habitica\Tasks\NextcloudTask {
+		foreach ((new TaskListStore(Server::get(ContainerInterface::class)))->tasks($this->calendarId) as $task) {
+			if ($task->uid === $uid) {
+				return $task;
+			}
+		}
+		$this->fail("No task $uid");
+	}
+
+	public function testTitleChangedInNextcloudReachesHabitica(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Buy milk');
+		$this->runner()->run(self::UID);
+		$id = $this->onlyTodoId();
+
+		$this->editTask($this->calendarId, 'a', "SUMMARY:Buy oat milk\r\nDESCRIPTION:Two litres");
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(1, $result->updatedInHabitica);
+		$this->assertSame('Buy oat milk', $this->habitica->todos[$id]['text']);
+		$this->assertSame('Two litres', $this->habitica->todos[$id]['notes']);
+		$this->assertSame(0, $this->runner()->run(self::UID)->updatedInHabitica, 'nothing echoes back');
+	}
+
+	public function testCompletingTheTaskScoresTheTodo(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Buy milk');
+		$this->runner()->run(self::UID);
+		$id = $this->onlyTodoId();
+
+		$this->editTask($this->calendarId, 'a', "SUMMARY:Buy milk\r\nSTATUS:COMPLETED\r\nCOMPLETED:20261202T120000Z");
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(1, $result->completedInHabitica);
+		$this->assertSame(["up:$id"], $this->habitica->scores);
+		$this->assertSame([], $this->runner()->run(self::UID)->errors);
+		$this->assertSame(["up:$id"], $this->habitica->scores, 'scored once');
+	}
+
+	public function testReopeningTheTaskScoresTheTodoDown(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Buy milk');
+		$this->runner()->run(self::UID);
+		$id = $this->onlyTodoId();
+		$this->editTask($this->calendarId, 'a', "SUMMARY:Buy milk\r\nSTATUS:COMPLETED");
+		$this->runner()->run(self::UID);
+
+		$this->editTask($this->calendarId, 'a', "SUMMARY:Buy milk\r\nSTATUS:NEEDS-ACTION");
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(["up:$id", "down:$id"], $this->habitica->scores);
+		$this->assertArrayHasKey($id, $this->habitica->todos);
+	}
+
+	public function testCompletingTheTodoCompletesTheTask(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Buy milk');
+		$this->runner()->run(self::UID);
+		$id = $this->onlyTodoId();
+
+		$this->habitica->editInApp($id, ['completed' => true], '2027-01-15T09:00:00.000Z');
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(1, $result->updatedInNextcloud);
+		$this->assertTrue($this->task('a')->completed);
+		$this->assertSame([], $this->habitica->scores, 'completing on the Habitica side is not scored again');
+	}
+
+	public function testEditsOnBothSidesToDifferentFieldsBothSurvive(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Buy milk');
+		$this->runner()->run(self::UID);
+		$id = $this->onlyTodoId();
+
+		$this->editTask($this->calendarId, 'a', 'SUMMARY:Buy oat milk');
+		$this->habitica->editInApp($id, ['notes' => 'From the corner shop'], '2027-01-15T09:00:00.000Z');
+		$this->runner()->run(self::UID);
+
+		$this->assertSame('Buy oat milk', $this->habitica->todos[$id]['text']);
+		$this->assertSame('Buy oat milk', $this->task('a')->fields->title);
+		$this->assertSame('From the corner shop', $this->task('a')->fields->notes);
+	}
+
+	public function testConflictGoesToTheLatestEdit(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Buy milk');
+		$this->runner()->run(self::UID);
+		$id = $this->onlyTodoId();
+
+		$this->editTask($this->calendarId, 'a', 'SUMMARY:Buy oat milk');
+		// Habitica's edit is stamped far in the future, so it is the most recent.
+		$this->habitica->editInApp($id, ['text' => 'Buy soy milk'], '2099-01-01T00:00:00.000Z');
+		$this->runner()->run(self::UID);
+
+		$this->assertSame('Buy soy milk', $this->task('a')->fields->title);
+		$this->assertSame('Buy soy milk', $this->habitica->todos[$id]['text']);
+	}
+
 	public function testConcurrentRunIsSkipped(): void {
 		$locking = $this->createMock(ILockingProvider::class);
 		$locking->method('acquireLock')->willThrowException(new LockedException('habitica/sync/' . self::UID));

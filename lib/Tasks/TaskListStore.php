@@ -135,6 +135,15 @@ class TaskListStore {
 		$this->backend()->createCalendarObject($calendarId, $objectUri, $ics);
 	}
 
+	public function taskData(int $calendarId, string $objectUri): ?string {
+		$object = $this->backend()->getCalendarObject($calendarId, $objectUri);
+		return self::str(is_array($object) ? ($object['calendardata'] ?? null) : null);
+	}
+
+	public function updateTask(int $calendarId, string $objectUri, string $ics): void {
+		$this->backend()->updateCalendarObject($calendarId, $objectUri, $ics);
+	}
+
 	/**
 	 * Move a task to another task list under the same name. Creating the copy and removing the
 	 * original works the same on every supported server, unlike the backend's own move.

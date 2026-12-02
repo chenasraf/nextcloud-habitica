@@ -80,6 +80,41 @@ class HabiticaClient {
 	}
 
 	/**
+	 * The account's recently completed To-Dos; Habitica keeps the last 30.
+	 *
+	 * @return list<array<array-key, mixed>>
+	 * @throws HabiticaException
+	 */
+	public function listCompletedTodos(Credentials $credentials): array {
+		$todos = [];
+		/** @psalm-suppress MixedAssignment */
+		foreach (Json::asArray($this->request($credentials, 'GET', 'tasks/user?type=completedTodos')) as $todo) {
+			if (is_array($todo) && Json::stringAt($todo, 'id') !== null) {
+				$todos[] = $todo;
+			}
+		}
+		return $todos;
+	}
+
+	/**
+	 * @param array<string, mixed> $changes
+	 * @throws HabiticaException
+	 */
+	public function updateTodo(Credentials $credentials, string $todoId, array $changes): void {
+		$this->request($credentials, 'PUT', 'tasks/' . rawurlencode($todoId), $changes);
+	}
+
+	/**
+	 * Score a To-Do up (complete it) or down (reopen it).
+	 *
+	 * @return array<array-key, mixed> The score result: the stat changes and what was dropped
+	 * @throws HabiticaException
+	 */
+	public function scoreTodo(Credentials $credentials, string $todoId, bool $up): array {
+		return Json::asArray($this->request($credentials, 'POST', 'tasks/' . rawurlencode($todoId) . '/score/' . ($up ? 'up' : 'down'), []));
+	}
+
+	/**
 	 * @param array<string, mixed> $todo
 	 * @return array<array-key, mixed> The created To-Do
 	 * @throws HabiticaException

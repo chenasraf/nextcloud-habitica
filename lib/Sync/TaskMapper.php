@@ -29,16 +29,8 @@ final class TaskMapper {
 	 * @return NextcloudTask|null Null when the object holds no VTODO or can't be parsed
 	 */
 	public static function fromVTodo(int $calendarId, string $objectUri, string $ics, int $lastModified): ?NextcloudTask {
-		try {
-			$calendar = Reader::read($ics);
-		} catch (ParseException) {
-			return null;
-		}
-		if (!$calendar instanceof VCalendar) {
-			return null;
-		}
-		$todo = $calendar->getBaseComponent('VTODO');
-		if (!$todo instanceof VTodo) {
+		$todo = self::parse($ics)[1] ?? null;
+		if ($todo === null) {
 			return null;
 		}
 
@@ -53,6 +45,7 @@ final class TaskMapper {
 			fields: new TaskFields(
 				title: trim(self::text($todo, 'SUMMARY')),
 				notes: self::text($todo, 'DESCRIPTION'),
+				completed: $completed,
 			),
 			completed: $completed,
 			cancelled: $status === 'CANCELLED',
@@ -99,6 +92,93 @@ final class TaskMapper {
 	}
 
 	/**
+	 * Write the given fields into an existing VTODO, leaving everything else in it as it was.
+	 *
+	 * @param list<string> $fields Which of {@see TaskFields}' fields to write
+	 * @return string|null The updated object, or null when it holds no VTODO
+	 */
+	public static function applyToVTodo(string $ics, TaskFields $values, array $fields, \DateTimeInterface $now): ?string {
+		[$calendar, $todo] = self::parse($ics) ?? [null, null];
+		if ($calendar === null || $todo === null) {
+			return null;
+		}
+
+		if (in_array(TaskFields::TITLE, $fields, true)) {
+			self::set($todo, 'SUMMARY', $values->title);
+		}
+		if (in_array(TaskFields::NOTES, $fields, true)) {
+			if ($values->notes === '') {
+				$todo->remove('DESCRIPTION');
+			} else {
+				self::set($todo, 'DESCRIPTION', $values->notes);
+			}
+		}
+		if (in_array(TaskFields::COMPLETED, $fields, true)) {
+			if ($values->completed) {
+				self::set($todo, 'STATUS', 'COMPLETED');
+				self::set($todo, 'COMPLETED', $now);
+				self::set($todo, 'PERCENT-COMPLETE', 100);
+			} else {
+				self::set($todo, 'STATUS', 'NEEDS-ACTION');
+				$todo->remove('COMPLETED');
+				$todo->remove('PERCENT-COMPLETE');
+			}
+		}
+		self::set($todo, 'LAST-MODIFIED', $now);
+		self::set($todo, 'DTSTAMP', $now);
+
+		return $calendar->serialize();
+	}
+
+	/**
+	 * The To-Do update for the text fields among $fields; completion is scored separately.
+	 *
+	 * @param list<string> $fields
+	 * @return array<string, string>
+	 */
+	public static function todoUpdate(TaskFields $values, array $fields): array {
+		$update = [];
+		if (in_array(TaskFields::TITLE, $fields, true)) {
+			$update['text'] = $values->title;
+		}
+		if (in_array(TaskFields::NOTES, $fields, true)) {
+			$update['notes'] = $values->notes;
+		}
+		return $update;
+	}
+
+	/**
+	 * @param array<array-key, mixed> $todo
+	 * @return int When the To-Do was last edited, as a Unix timestamp; 0 when unknown
+	 */
+	public static function todoModified(array $todo): int {
+		$updated = Json::stringAt($todo, 'updatedAt');
+		$time = $updated !== null ? strtotime($updated) : false;
+		return $time !== false ? $time : 0;
+	}
+
+	private static function set(VTodo $todo, string $property, string|int|\DateTimeInterface $value): void {
+		$todo->remove($property);
+		$todo->add($property, $value);
+	}
+
+	/**
+	 * @return array{VCalendar, VTodo}|null
+	 */
+	private static function parse(string $ics): ?array {
+		try {
+			$calendar = Reader::read($ics);
+		} catch (ParseException) {
+			return null;
+		}
+		if (!$calendar instanceof VCalendar) {
+			return null;
+		}
+		$todo = $calendar->getBaseComponent('VTODO');
+		return $todo instanceof VTodo ? [$calendar, $todo] : null;
+	}
+
+	/**
 	 * A stable Habitica alias for a task, so a To-Do created for it can be found again even if
 	 * recording its Link failed.
 	 */
@@ -117,6 +197,7 @@ final class TaskMapper {
 		return new TaskFields(
 			title: Json::stringAt($todo, 'text') ?? '',
 			notes: Json::stringAt($todo, 'notes') ?? '',
+			completed: ($todo['completed'] ?? false) === true,
 		);
 	}
 

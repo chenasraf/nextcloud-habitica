@@ -14,6 +14,9 @@ final class SyncResult {
 	public int $createdInHabitica = 0;
 	public int $createdInNextcloud = 0;
 	public int $moved = 0;
+	public int $updatedInHabitica = 0;
+	public int $updatedInNextcloud = 0;
+	public int $completedInHabitica = 0;
 	public int $linked = 0;
 	public int $failed = 0;
 	/** @var list<string> */
@@ -34,7 +37,7 @@ final class SyncResult {
 	}
 
 	/**
-	 * @return array{ran: bool, created_in_habitica: int, created_in_nextcloud: int, moved: int, linked: int, failed: int, errors: list<string>}
+	 * @return array{ran: bool, created_in_habitica: int, created_in_nextcloud: int, moved: int, updated_in_habitica: int, updated_in_nextcloud: int, completed_in_habitica: int, linked: int, failed: int, errors: list<string>}
 	 */
 	public function toArray(): array {
 		return [
@@ -42,6 +45,9 @@ final class SyncResult {
 			'created_in_habitica' => $this->createdInHabitica,
 			'created_in_nextcloud' => $this->createdInNextcloud,
 			'moved' => $this->moved,
+			'updated_in_habitica' => $this->updatedInHabitica,
+			'updated_in_nextcloud' => $this->updatedInNextcloud,
+			'completed_in_habitica' => $this->completedInHabitica,
 			'linked' => $this->linked,
 			'failed' => $this->failed,
 			'errors' => $this->errors,

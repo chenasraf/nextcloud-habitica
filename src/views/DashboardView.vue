@@ -29,6 +29,7 @@
         </template>
         <template v-else>{{ strings.neverSynced }}</template>
       </p>
+      <p class="muted">{{ webhookLine }}</p>
 
       <NcButton
         variant="primary"
@@ -89,6 +90,7 @@ export interface SyncStatus {
   pending_lists: number
   last_sync_at: number | null
   last_error: { code: 'invalid_credentials' | 'unreachable' | 'failed'; at: number } | null
+  webhook: 'registered' | 'failing' | 'missing' | null
 }
 
 export interface SyncResult {
@@ -136,6 +138,7 @@ export default defineComponent({
         pending_lists: 0,
         last_sync_at: null,
         last_error: null,
+        webhook: null,
       } as SyncStatus,
       previewDismissed: false,
       message: '',
@@ -165,6 +168,19 @@ export default defineComponent({
     }
   },
   computed: {
+    webhookLine(): string {
+      switch (this.status.webhook) {
+        case 'registered':
+          return t('habitica', 'Changes you make in Habitica show up here within seconds.')
+        case 'failing':
+          return t(
+            'habitica',
+            'Habitica cannot reach this server, so changes you make in Habitica show up here within about 20 minutes.',
+          )
+        default:
+          return t('habitica', 'Changes you make in Habitica show up here within about 20 minutes.')
+      }
+    },
     lastError(): string {
       switch (this.status.last_error?.code) {
         case 'invalid_credentials':

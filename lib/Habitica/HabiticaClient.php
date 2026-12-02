@@ -156,6 +156,44 @@ class HabiticaClient {
 	}
 
 	/**
+	 * @return list<array<array-key, mixed>>
+	 * @throws HabiticaException
+	 */
+	public function listWebhooks(Credentials $credentials): array {
+		$webhooks = [];
+		/** @psalm-suppress MixedAssignment */
+		foreach (Json::asArray($this->request($credentials, 'GET', 'user/webhook')) as $webhook) {
+			if (is_array($webhook) && Json::stringAt($webhook, 'id') !== null) {
+				$webhooks[] = $webhook;
+			}
+		}
+		return $webhooks;
+	}
+
+	/**
+	 * @param array<string, mixed> $webhook
+	 * @throws HabiticaException
+	 */
+	public function createWebhook(Credentials $credentials, array $webhook): void {
+		$this->request($credentials, 'POST', 'user/webhook', $webhook);
+	}
+
+	/**
+	 * @param array<string, mixed> $changes
+	 * @throws HabiticaException
+	 */
+	public function updateWebhook(Credentials $credentials, string $webhookId, array $changes): void {
+		$this->request($credentials, 'PUT', 'user/webhook/' . rawurlencode($webhookId), $changes);
+	}
+
+	/**
+	 * @throws HabiticaException
+	 */
+	public function deleteWebhook(Credentials $credentials, string $webhookId): void {
+		$this->request($credentials, 'DELETE', 'user/webhook/' . rawurlencode($webhookId));
+	}
+
+	/**
 	 * @return list<array{id: string, name: string}>
 	 * @throws HabiticaException
 	 */

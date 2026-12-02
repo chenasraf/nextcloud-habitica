@@ -88,7 +88,8 @@
                     "synced_lists",
                     "pending_lists",
                     "last_sync_at",
-                    "last_error"
+                    "last_error",
+                    "webhook"
                 ],
                 "properties": {
                     "connected": {
@@ -132,6 +133,15 @@
                                 "format": "int64"
                             }
                         }
+                    },
+                    "webhook": {
+                        "type": "string",
+                        "nullable": true,
+                        "enum": [
+                            "registered",
+                            "failing",
+                            "missing"
+                        ]
                     }
                 }
             },
@@ -509,7 +519,7 @@
             "delete": {
                 "operationId": "account-destroy",
                 "summary": "Disconnect the Habitica account from the current user",
-                "description": "The chosen task lists are forgotten too, since their tags belong to that account. Nothing is deleted from the task lists or from Habitica.",
+                "description": "The chosen task lists are forgotten too, since their tags belong to that account. Nothing is deleted from the task lists, and only this server's webhook is removed from Habitica.",
                 "tags": [
                     "account"
                 ],
@@ -585,97 +595,6 @@
                                                     "$ref": "#/components/schemas/OCSMeta"
                                                 },
                                                 "data": {}
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/ocs/v2.php/apps/habitica/api/webhook": {
-            "post": {
-                "operationId": "api-webhook",
-                "summary": "Receive a webhook event from Habitica",
-                "tags": [
-                    "api"
-                ],
-                "security": [
-                    {},
-                    {
-                        "bearer_auth": []
-                    },
-                    {
-                        "basic_auth": []
-                    }
-                ],
-                "requestBody": {
-                    "required": false,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "type": "object",
-                                "properties": {
-                                    "data": {
-                                        "type": "object",
-                                        "default": {},
-                                        "description": "Webhook payload from Habitica"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                "parameters": [
-                    {
-                        "name": "OCS-APIRequest",
-                        "in": "header",
-                        "description": "Required to be true for the API request to pass",
-                        "required": true,
-                        "schema": {
-                            "type": "boolean",
-                            "default": true
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Webhook received",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "required": [
-                                        "ocs"
-                                    ],
-                                    "properties": {
-                                        "ocs": {
-                                            "type": "object",
-                                            "required": [
-                                                "meta",
-                                                "data"
-                                            ],
-                                            "properties": {
-                                                "meta": {
-                                                    "$ref": "#/components/schemas/OCSMeta"
-                                                },
-                                                "data": {
-                                                    "type": "object",
-                                                    "required": [
-                                                        "success",
-                                                        "message"
-                                                    ],
-                                                    "properties": {
-                                                        "success": {
-                                                            "type": "boolean"
-                                                        },
-                                                        "message": {
-                                                            "type": "string"
-                                                        }
-                                                    }
-                                                }
                                             }
                                         }
                                     }

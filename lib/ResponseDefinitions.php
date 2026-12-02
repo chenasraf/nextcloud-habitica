@@ -30,6 +30,7 @@ namespace OCA\Habitica;
  *   pending_lists: int,
  *   last_sync_at: int|null,
  *   last_error: array{code: 'invalid_credentials'|'unreachable'|'failed', at: int}|null,
+ *   webhook: 'registered'|'failing'|'missing'|null,
  * }
  *
  * @psalm-type HabiticaPreviewItem = array{

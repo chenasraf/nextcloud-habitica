@@ -8,7 +8,9 @@ declare(strict_types=1);
 namespace OCA\Habitica\BackgroundJob;
 
 use OCA\Habitica\Db\SyncedListMapper;
+use OCA\Habitica\Service\CredentialStore;
 use OCA\Habitica\Service\NotConnectedException;
+use OCA\Habitica\Service\WebhookService;
 use OCA\Habitica\Sync\SyncRunner;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJob;
@@ -17,7 +19,8 @@ use Psr\Log\LoggerInterface;
 
 /**
  * Reconcile: syncs every user with Synced Lists on a schedule, so changes reach the other side
- * even when no webhook arrives — a server Habitica can't reach, or a webhook that went missing.
+ * even when no webhook arrives — a server Habitica can't reach, or a webhook that went missing —
+ * and puts each user's webhook back when it is gone or switched off.
  *
  * @psalm-api
  */
@@ -28,6 +31,8 @@ class ReconcileJob extends TimedJob {
 		ITimeFactory $time,
 		private SyncedListMapper $syncedLists,
 		private SyncRunner $runner,
+		private CredentialStore $credentials,
+		private WebhookService $webhooks,
 		private LoggerInterface $logger,
 	) {
 		parent::__construct($time);
@@ -40,6 +45,16 @@ class ReconcileJob extends TimedJob {
 	 */
 	protected function run($argument): void {
 		foreach ($this->syncedLists->findUserIds() as $uid) {
+			$credentials = $this->credentials->get($uid);
+			if ($credentials === null) {
+				continue;
+			}
+			try {
+				$this->webhooks->ensure($uid, $credentials);
+			} catch (\Exception $e) {
+				$this->webhooks->markMissing($uid);
+				$this->logger->info('Could not check the Habitica webhook for a user', ['uid' => $uid, 'exception' => $e]);
+			}
 			try {
 				$this->runner->run($uid);
 			} catch (NotConnectedException) {

@@ -14,6 +14,7 @@ use OCA\Habitica\Habitica\InvalidCredentialsException;
 use OCA\Habitica\ResponseDefinitions;
 use OCA\Habitica\Service\CredentialStore;
 use OCA\Habitica\Service\SyncedListService;
+use OCA\Habitica\Service\WebhookService;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\ApiRoute;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
@@ -23,6 +24,7 @@ use OCP\AppFramework\OCS\OCSException;
 use OCP\AppFramework\OCSController;
 use OCP\IL10N;
 use OCP\IRequest;
+use Psr\Log\LoggerInterface;
 
 /**
  * @psalm-api
@@ -35,8 +37,10 @@ final class AccountController extends OCSController {
 		private ?string $userId,
 		private CredentialStore $credentials,
 		private SyncedListService $syncedLists,
+		private WebhookService $webhooks,
 		private HabiticaClient $habitica,
 		private IL10N $l10n,
+		private LoggerInterface $logger,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -87,6 +91,12 @@ final class AccountController extends OCSController {
 		}
 
 		$this->credentials->save($uid, $credentials, $username);
+		try {
+			$this->webhooks->ensure($uid, $credentials);
+		} catch (HabiticaException $e) {
+			// Reconcile registers the webhook later; syncing works without it, only slower.
+			$this->logger->warning('Could not register the Habitica webhook', ['uid' => $uid, 'exception' => $e]);
+		}
 		return new DataResponse($this->account());
 	}
 
@@ -94,7 +104,7 @@ final class AccountController extends OCSController {
 	 * Disconnect the Habitica account from the current user
 	 *
 	 * The chosen task lists are forgotten too, since their tags belong to that account. Nothing is
-	 * deleted from the task lists or from Habitica.
+	 * deleted from the task lists, and only this server's webhook is removed from Habitica.
 	 *
 	 * @return DataResponse<Http::STATUS_OK, HabiticaAccount, array{}>
 	 *
@@ -104,6 +114,15 @@ final class AccountController extends OCSController {
 	#[NoAdminRequired]
 	public function destroy(): DataResponse {
 		$uid = $this->requireUser();
+		$credentials = $this->credentials->get($uid);
+		if ($credentials !== null) {
+			try {
+				$this->webhooks->remove($uid, $credentials);
+			} catch (HabiticaException $e) {
+				$this->logger->warning('Could not remove the Habitica webhook', ['uid' => $uid, 'exception' => $e]);
+			}
+		}
+		$this->webhooks->forget($uid);
 		$this->credentials->clear($uid);
 		$this->syncedLists->forget($uid);
 		return new DataResponse($this->account());

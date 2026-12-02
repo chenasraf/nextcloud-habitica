@@ -16,6 +16,7 @@ const connected: SyncStatus = {
   synced_lists: 2,
   pending_lists: 0,
   last_error: null,
+  webhook: null,
   last_sync_at: null,
 }
 
@@ -71,6 +72,17 @@ describe('DashboardView', () => {
 
     expect(wrapper.text()).toContain('2 task lists sync.')
     expect(wrapper.text()).toContain('Review before the first sync')
+  })
+
+  it('says how quickly Habitica changes arrive', async () => {
+    const live = await mountWith({ ...connected, webhook: 'registered' })
+    expect(live.text()).toContain('within seconds')
+
+    const failing = await mountWith({ ...connected, webhook: 'failing' })
+    expect(failing.text()).toContain('Habitica cannot reach this server')
+
+    const none = await mountWith(connected)
+    expect(none.text()).toContain('within about 20 minutes')
   })
 
   it('explains why the last sync failed', async () => {

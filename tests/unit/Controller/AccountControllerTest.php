@@ -12,6 +12,7 @@ use OCA\Habitica\Habitica\HabiticaException;
 use OCA\Habitica\Habitica\InvalidCredentialsException;
 use OCA\Habitica\Service\CredentialStore;
 use OCA\Habitica\Service\SyncedListService;
+use OCA\Habitica\Service\WebhookService;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\OCS\OCSBadRequestException;
 use OCP\AppFramework\OCS\OCSException;
@@ -19,6 +20,7 @@ use OCP\IL10N;
 use OCP\IRequest;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 
 class AccountControllerTest extends TestCase {
 	/** @var CredentialStore&MockObject */
@@ -27,12 +29,15 @@ class AccountControllerTest extends TestCase {
 	private SyncedListService $syncedLists;
 	/** @var HabiticaClient&MockObject */
 	private HabiticaClient $habitica;
+	/** @var WebhookService&MockObject */
+	private WebhookService $webhooks;
 	private AccountController $controller;
 
 	protected function setUp(): void {
 		$this->store = $this->createMock(CredentialStore::class);
 		$this->syncedLists = $this->createMock(SyncedListService::class);
 		$this->habitica = $this->createMock(HabiticaClient::class);
+		$this->webhooks = $this->createMock(WebhookService::class);
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')->willReturnArgument(0);
 
@@ -42,8 +47,10 @@ class AccountControllerTest extends TestCase {
 			'alice',
 			$this->store,
 			$this->syncedLists,
+			$this->webhooks,
 			$this->habitica,
 			$l10n,
+			$this->createMock(LoggerInterface::class),
 		);
 	}
 
@@ -104,6 +111,30 @@ class AccountControllerTest extends TestCase {
 			$this->assertNotInstanceOf(OCSBadRequestException::class, $e);
 			$this->assertSame(Http::STATUS_BAD_GATEWAY, $e->getCode());
 		}
+	}
+
+	public function testUpdateRegistersTheWebhook(): void {
+		$this->habitica->method('getUsername')->willReturn('hero');
+		$this->webhooks->expects($this->once())->method('ensure')->with('alice', new Credentials('habitica-id', 'secret'));
+
+		$this->controller->update('habitica-id', 'secret');
+	}
+
+	public function testConnectingWorksWhenTheWebhookCannotBeRegistered(): void {
+		$this->habitica->method('getUsername')->willReturn('hero');
+		$this->webhooks->method('ensure')->willThrowException(new HabiticaException('down', 0));
+		$this->store->expects($this->once())->method('save');
+
+		$this->controller->update('habitica-id', 'secret');
+	}
+
+	public function testDestroyRemovesTheWebhookEvenIfHabiticaIsDown(): void {
+		$this->store->method('get')->willReturnOnConsecutiveCalls(new Credentials('habitica-id', 'secret'), null);
+		$this->webhooks->expects($this->once())->method('remove')->willThrowException(new HabiticaException('down', 0));
+		$this->webhooks->expects($this->once())->method('forget')->with('alice');
+		$this->store->expects($this->once())->method('clear')->with('alice');
+
+		$this->assertFalse($this->controller->destroy()->getData()['connected']);
 	}
 
 	public function testDestroyClearsCredentialsAndSyncedLists(): void {

@@ -13,6 +13,7 @@ use OCA\Habitica\Habitica\InvalidCredentialsException;
 use OCA\Habitica\ResponseDefinitions;
 use OCA\Habitica\Service\CredentialStore;
 use OCA\Habitica\Service\NotConnectedException;
+use OCA\Habitica\Service\WebhookService;
 use OCA\Habitica\Sync\SyncRunner;
 use OCA\Habitica\Sync\TaskMapper;
 use OCA\Habitica\Tasks\TaskListStore;
@@ -41,6 +42,7 @@ final class SyncController extends OCSController {
 		private SyncedListMapper $syncedLists,
 		private SyncRunner $runner,
 		private TaskListStore $taskLists,
+		private WebhookService $webhooks,
 		private IL10N $l10n,
 	) {
 		parent::__construct($appName, $request);
@@ -162,6 +164,7 @@ final class SyncController extends OCSController {
 			'pending_lists' => count(array_filter($lists, fn ($list) => $list->getFirstSyncedAt() === null)),
 			'last_sync_at' => $connected ? $this->runner->lastSyncAt($uid) : null,
 			'last_error' => $connected ? $this->runner->lastError($uid) : null,
+			'webhook' => $connected ? $this->webhooks->state($uid) : null,
 		];
 	}
 

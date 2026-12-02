@@ -33,6 +33,10 @@ namespace OCA\Habitica;
  *   webhook: 'registered'|'failing'|'missing'|null,
  * }
  *
+ * @psalm-type HabiticaPreferences = array{
+ *   due_time_reminder: bool,
+ * }
+ *
  * @psalm-type HabiticaPreviewItem = array{
  *   title: string,
  *   list: string,

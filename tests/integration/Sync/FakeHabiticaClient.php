@@ -41,7 +41,7 @@ class FakeHabiticaClient extends HabiticaClient {
 			throw new HabiticaException('Task text too long', 400);
 		}
 		$id = 'todo-' . $this->nextId++;
-		$this->todos[$id] = ['id' => $id, 'completed' => false] + $todo;
+		$this->todos[$id] = $this->withReminderIds(['id' => $id, 'completed' => false] + $todo);
 		return $this->todos[$id];
 	}
 
@@ -74,12 +74,27 @@ class FakeHabiticaClient extends HabiticaClient {
 	public function updateTodo(Credentials $credentials, string $todoId, array $changes): void {
 		$this->updates[] = $todoId;
 		if (isset($this->todos[$todoId])) {
-			$this->todos[$todoId] = $changes + $this->todos[$todoId];
+			$this->todos[$todoId] = $this->withReminderIds($changes + $this->todos[$todoId]);
 			$this->todos[$todoId]['updatedAt'] = $this->now;
 		} elseif (isset($this->completed[$todoId])) {
-			$this->completed[$todoId] = $changes + $this->completed[$todoId];
+			$this->completed[$todoId] = $this->withReminderIds($changes + $this->completed[$todoId]);
 			$this->completed[$todoId]['updatedAt'] = $this->now;
 		}
+	}
+
+	/**
+	 * Habitica gives each new reminder an ID.
+	 *
+	 * @param array<string, mixed> $todo
+	 * @return array<string, mixed>
+	 */
+	private function withReminderIds(array $todo): array {
+		if (is_array($todo['reminders'] ?? null)) {
+			foreach ($todo['reminders'] as $i => $reminder) {
+				$todo['reminders'][$i] += ['id' => 'reminder-' . $this->nextId++];
+			}
+		}
+		return $todo;
 	}
 
 	public function scoreTodo(Credentials $credentials, string $todoId, bool $up): array {

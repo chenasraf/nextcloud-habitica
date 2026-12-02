@@ -18,6 +18,7 @@ use OCA\Habitica\Habitica\HabiticaException;
 use OCA\Habitica\Habitica\InvalidCredentialsException;
 use OCA\Habitica\Service\CredentialStore;
 use OCA\Habitica\Service\NotConnectedException;
+use OCA\Habitica\Service\UserPreferences;
 use OCA\Habitica\Tasks\NextcloudTask;
 use OCA\Habitica\Tasks\TaskListStore;
 use OCA\Habitica\Util\Json;
@@ -47,6 +48,7 @@ class SyncRunner {
 		private ITimeFactory $timeFactory,
 		private ISecureRandom $random,
 		private PairSync $pairs,
+		private UserPreferences $preferences,
 		private LoggerInterface $logger,
 	) {
 	}
@@ -126,7 +128,7 @@ class SyncRunner {
 		if (!self::hasPending($lists)) {
 			return new FirstSyncPlan([], [], []);
 		}
-		return $this->plan(new SyncState($lists, $this->openTodos($credentials), $this->links->findForUser($uid)));
+		return $this->plan($uid, new SyncState($lists, $this->openTodos($credentials), $this->links->findForUser($uid)));
 	}
 
 	/**
@@ -141,13 +143,14 @@ class SyncRunner {
 		return false;
 	}
 
-	private function plan(SyncState $state): FirstSyncPlan {
+	private function plan(string $uid, SyncState $state): FirstSyncPlan {
+		$tz = $this->preferences->timezone($uid);
 		$tasks = [];
 		foreach ($state->lists as $list) {
 			if ($state->isActive($list)) {
 				continue;
 			}
-			foreach ($this->taskLists->tasks($list->getCalendarId()) as $task) {
+			foreach ($this->taskLists->tasks($list->getCalendarId(), $tz) as $task) {
 				if ($state->linkForTask($task->calendarId, $task->objectUri) === null) {
 					$tasks[] = $task;
 				}
@@ -178,6 +181,7 @@ class SyncRunner {
 			return $result;
 		}
 
+		$tz = $this->preferences->timezone($uid);
 		$state = new SyncState($lists, $this->openTodos($credentials), $this->links->findForUser($uid));
 		if ($confirmFirstSync && self::hasPending($lists)) {
 			$this->confirmFirstSync($uid, $state, $result);
@@ -185,7 +189,7 @@ class SyncRunner {
 		$tasks = [];
 		foreach ($state->lists as $list) {
 			if ($state->isActive($list)) {
-				foreach ($this->taskLists->tasks($list->getCalendarId()) as $task) {
+				foreach ($this->taskLists->tasks($list->getCalendarId(), $tz) as $task) {
 					$tasks[] = $task;
 				}
 			}
@@ -272,11 +276,11 @@ class SyncRunner {
 	 * that follow create everything else the preview listed.
 	 */
 	private function confirmFirstSync(string $uid, SyncState $state, SyncResult $result): void {
-		$plan = $this->plan($state);
+		$plan = $this->plan($uid, $state);
 		foreach ($plan->matches as $match) {
 			$task = $match['task'];
 			$todo = $state->todos[$match['todoId']] ?? [];
-			$state->addLink($this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, $match['todoId'], TaskMapper::todoFields($todo)));
+			$state->addLink($this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, $match['todoId'], $this->pairs->todoFields($uid, $todo)));
 			$result->linked++;
 		}
 		$now = $this->timeFactory->getTime();
@@ -310,13 +314,14 @@ class SyncRunner {
 
 			$existing = $state->todoByAlias(TaskMapper::alias($task->uid));
 			if ($existing !== null) {
-				$state->addLink($this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, Json::stringAt($existing, 'id') ?? '', TaskMapper::todoFields($existing)));
+				$state->addLink($this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, Json::stringAt($existing, 'id') ?? '', $this->pairs->todoFields($uid, $existing)));
 				$result->linked++;
 				continue;
 			}
 
+			$new = $this->pairs->newTodo($uid, $task, $listTagId);
 			try {
-				$created = $this->habitica->createTodo($credentials, TaskMapper::newTodo($task, $listTagId));
+				$created = $this->habitica->createTodo($credentials, $new['todo']);
 			} catch (InvalidCredentialsException $e) {
 				throw $e;
 			} catch (HabiticaException $e) {
@@ -324,7 +329,7 @@ class SyncRunner {
 				$result->fail($task->fields->title . ': ' . $e->getMessage());
 				continue;
 			}
-			$state->addLink($this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, Json::stringAt($created, 'id') ?? '', $task->fields));
+			$state->addLink($this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, Json::stringAt($created, 'id') ?? '', $task->fields, $new['appReminder']));
 			$result->createdInHabitica++;
 		}
 	}
@@ -353,7 +358,7 @@ class SyncRunner {
 				continue;
 			}
 
-			$fields = TaskMapper::todoFields($todo);
+			$fields = $this->pairs->todoFields($uid, $todo);
 			// A To-Do belonging in a list whose First Sync isn't confirmed waits for it.
 			$target = $taggedList ?? $state->defaultList();
 			if ($target === null || !$state->isActive($target) || $fields->title === '') {
@@ -364,7 +369,7 @@ class SyncRunner {
 			$objectUri = $taskUid . '.ics';
 			$now = \DateTimeImmutable::createFromFormat('U', (string)$this->timeFactory->getTime()) ?: new \DateTimeImmutable();
 			try {
-				$this->taskLists->createTask($target->getCalendarId(), $objectUri, TaskMapper::newVTodo($fields, $taskUid, $now));
+				$this->taskLists->createTask($target->getCalendarId(), $objectUri, TaskMapper::newVTodo($fields, $taskUid, $now, $this->preferences->timezone($uid)));
 			} catch (\Exception $e) {
 				$this->logger->warning('Could not create a task for a Habitica To-Do', ['uid' => $uid, 'exception' => $e]);
 				$result->fail($fields->title . ': ' . $e->getMessage());

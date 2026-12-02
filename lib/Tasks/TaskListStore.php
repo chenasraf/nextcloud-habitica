@@ -106,7 +106,7 @@ class TaskListStore {
 	 *
 	 * @return list<NextcloudTask>
 	 */
-	public function tasks(int $calendarId): array {
+	public function tasks(int $calendarId, \DateTimeZone $tz = new \DateTimeZone('UTC')): array {
 		$uris = [];
 		foreach ($this->backend()->getCalendarObjects($calendarId) as $object) {
 			if (strtolower(self::str($object['component'] ?? null) ?? '') === 'vtodo') {
@@ -122,7 +122,7 @@ class TaskListStore {
 				if ($data === null || $uri === null) {
 					continue;
 				}
-				$task = TaskMapper::fromVTodo($calendarId, $uri, $data, self::int($object['lastmodified'] ?? null));
+				$task = TaskMapper::fromVTodo($calendarId, $uri, $data, self::int($object['lastmodified'] ?? null), $tz);
 				if ($task !== null) {
 					$tasks[] = $task;
 				}

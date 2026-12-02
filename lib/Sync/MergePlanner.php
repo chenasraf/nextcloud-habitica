@@ -13,8 +13,6 @@ namespace OCA\Habitica\Sync;
  * recent edit.
  */
 final class MergePlanner {
-	private const FIELDS = [TaskFields::TITLE, TaskFields::NOTES, TaskFields::COMPLETED];
-
 	/**
 	 * @param array<string, string> $baseline Field fingerprints as of the last sync
 	 * @param int $nextcloudModified When the task was last edited, as a Unix timestamp
@@ -33,7 +31,7 @@ final class MergePlanner {
 		$merged = $nextcloud;
 		$toNextcloud = [];
 		$toHabitica = [];
-		foreach (self::FIELDS as $field) {
+		foreach (TaskFields::ALL as $field) {
 			if ($nextcloudHashes[$field] === $habiticaHashes[$field]) {
 				continue;
 			}

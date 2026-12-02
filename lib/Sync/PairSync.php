@@ -12,6 +12,7 @@ use OCA\Habitica\Db\LinkMapper;
 use OCA\Habitica\Habitica\Credentials;
 use OCA\Habitica\Habitica\HabiticaClient;
 use OCA\Habitica\Habitica\HabiticaException;
+use OCA\Habitica\Service\UserPreferences;
 use OCA\Habitica\Tasks\NextcloudTask;
 use OCA\Habitica\Tasks\TaskListStore;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -24,11 +25,12 @@ class PairSync {
 	public function __construct(
 		private LinkMapper $links,
 		private TaskListStore $taskLists,
+		private UserPreferences $preferences,
 		private ITimeFactory $timeFactory,
 	) {
 	}
 
-	public function link(string $uid, int $calendarId, string $objectUri, string $taskUid, string $habiticaId, TaskFields $fields): Link {
+	public function link(string $uid, int $calendarId, string $objectUri, string $taskUid, string $habiticaId, TaskFields $fields, ?string $appReminder = null): Link {
 		$now = $this->timeFactory->getTime();
 		$link = new Link();
 		$link->setUserId($uid);
@@ -38,9 +40,30 @@ class PairSync {
 		$link->setHabiticaId($habiticaId);
 		$link->setHabiticaType(Link::TYPE_TODO);
 		$link->setBaselineHashes($fields->hashes());
+		$link->setAppReminder($appReminder);
 		$link->setSyncedAt($now);
 		$link->setCreatedAt($now);
 		return $this->links->insert($link);
+	}
+
+	/**
+	 * The To-Do for a task that has none yet, with the List Tag of the list it is in.
+	 *
+	 * @return array{todo: array<string, mixed>, appReminder: string|null}
+	 */
+	public function newTodo(string $uid, NextcloudTask $task, string $listTagId): array {
+		$appReminder = $this->appReminder($uid, $task, $task->fields);
+		return [
+			'todo' => TaskMapper::newTodo($task, $listTagId, $this->preferences->timezone($uid), $appReminder),
+			'appReminder' => $appReminder,
+		];
+	}
+
+	/**
+	 * @param array<array-key, mixed> $todo
+	 */
+	public function todoFields(string $uid, array $todo, ?Link $link = null): TaskFields {
+		return TaskMapper::todoFields($todo, $this->preferences->timezone($uid), $link?->getAppReminder());
 	}
 
 	/**
@@ -55,21 +78,25 @@ class PairSync {
 		if ($task->cancelled || $task->isSubtask()) {
 			return;
 		}
+		$uid = $link->getUserId();
+		$tz = $this->preferences->timezone($uid);
 
 		$plan = MergePlanner::plan(
 			$link->baselineHashes(),
 			$task->fields,
 			$task->lastModified,
-			TaskMapper::todoFields($todo),
+			TaskMapper::todoFields($todo, $tz, $link->getAppReminder()),
 			TaskMapper::todoModified($todo),
 		);
 
-		$this->applyToHabitica($habitica, $credentials, $link->getHabiticaId(), $plan, $result);
-		$this->applyToNextcloud($task, $plan, $result);
+		$task = $this->applyToNextcloud($task, $plan, $tz, $result);
+		$appReminder = $this->appReminder($uid, $task, $plan->merged);
+		$this->applyToHabitica($habitica, $credentials, $link, $todo, $plan, $tz, $appReminder, $result);
 
 		$hashes = $plan->merged->hashes();
-		if ($hashes !== $link->baselineHashes()) {
+		if ($hashes !== $link->baselineHashes() || $appReminder !== $link->getAppReminder()) {
 			$link->setBaselineHashes($hashes);
+			$link->setAppReminder($appReminder);
 			$link->setSyncedAt($this->timeFactory->getTime());
 			$this->links->update($link);
 		}
@@ -100,17 +127,35 @@ class PairSync {
 	}
 
 	/**
+	 * The reminder the app adds at a task's due time, when the user wants one and the task is due at
+	 * a time of day without reminders of its own (ADR 0007).
+	 */
+	private function appReminder(string $uid, NextcloudTask $task, TaskFields $fields): ?string {
+		if ($task->dueTime === null || $fields->reminders !== [] || $fields->completed) {
+			return null;
+		}
+		return $this->preferences->dueTimeReminder($uid) ? $task->dueTime : null;
+	}
+
+	/**
+	 * @param array<array-key, mixed> $todo
 	 * @throws HabiticaException
 	 */
-	private function applyToHabitica(HabiticaClient $habitica, Credentials $credentials, string $todoId, MergePlan $plan, SyncResult $result): void {
-		if ($plan->habitica === []) {
+	private function applyToHabitica(HabiticaClient $habitica, Credentials $credentials, Link $link, array $todo, MergePlan $plan, \DateTimeZone $tz, ?string $appReminder, SyncResult $result): void {
+		$fields = $plan->habitica;
+		if ($appReminder !== $link->getAppReminder() && !in_array(TaskFields::REMINDERS, $fields, true)) {
+			$fields[] = TaskFields::REMINDERS;
+		}
+		if ($fields === []) {
 			return;
 		}
-		$update = TaskMapper::todoUpdate($plan->merged, $plan->habitica);
+
+		$todoId = $link->getHabiticaId();
+		$update = TaskMapper::todoUpdate($plan->merged, $fields, $tz, $todo, $appReminder);
 		if ($update !== []) {
 			$habitica->updateTodo($credentials, $todoId, $update);
 		}
-		if (in_array(TaskFields::COMPLETED, $plan->habitica, true)) {
+		if (in_array(TaskFields::COMPLETED, $fields, true)) {
 			$habitica->scoreTodo($credentials, $todoId, $plan->merged->completed);
 			if ($plan->merged->completed) {
 				$result->completedInHabitica++;
@@ -119,17 +164,21 @@ class PairSync {
 		$result->updatedInHabitica++;
 	}
 
-	private function applyToNextcloud(NextcloudTask $task, MergePlan $plan, SyncResult $result): void {
+	/**
+	 * @return NextcloudTask The task as it is afterwards
+	 */
+	private function applyToNextcloud(NextcloudTask $task, MergePlan $plan, \DateTimeZone $tz, SyncResult $result): NextcloudTask {
 		if ($plan->nextcloud === []) {
-			return;
+			return $task;
 		}
 		$data = $this->taskLists->taskData($task->calendarId, $task->objectUri);
-		$updated = $data !== null ? TaskMapper::applyToVTodo($data, $plan->merged, $plan->nextcloud, $this->now()) : null;
+		$updated = $data !== null ? TaskMapper::applyToVTodo($data, $plan->merged, $plan->nextcloud, $this->now(), $tz) : null;
 		if ($updated === null) {
 			throw new \RuntimeException('The task could not be read');
 		}
 		$this->taskLists->updateTask($task->calendarId, $task->objectUri, $updated);
 		$result->updatedInNextcloud++;
+		return TaskMapper::fromVTodo($task->calendarId, $task->objectUri, $updated, $task->lastModified, $tz) ?? $task;
 	}
 
 	public function now(): \DateTimeImmutable {

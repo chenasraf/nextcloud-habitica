@@ -14,12 +14,28 @@ final readonly class TaskFields {
 	public const TITLE = 'title';
 	public const NOTES = 'notes';
 	public const COMPLETED = 'completed';
+	public const DUE = 'due';
+	public const REMINDERS = 'reminders';
 
+	public const ALL = [self::TITLE, self::NOTES, self::COMPLETED, self::DUE, self::REMINDERS];
+
+	/** @var list<string> */
+	public array $reminders;
+
+	/**
+	 * @param string|null $due The due day as "YYYY-MM-DD" in the user's time zone
+	 * @param list<string> $reminders Reminder moments as UTC "YYYY-MM-DDTHH:MM:SSZ"
+	 */
 	public function __construct(
 		public string $title,
 		public string $notes = '',
 		public bool $completed = false,
+		public ?string $due = null,
+		array $reminders = [],
 	) {
+		$reminders = array_values(array_unique($reminders));
+		sort($reminders);
+		$this->reminders = $reminders;
 	}
 
 	/**
@@ -32,6 +48,8 @@ final readonly class TaskFields {
 			self::TITLE => self::hash($this->title),
 			self::NOTES => self::hash($this->notes),
 			self::COMPLETED => self::hash($this->completed ? '1' : '0'),
+			self::DUE => self::hash($this->due ?? ''),
+			self::REMINDERS => self::hash(implode(',', $this->reminders)),
 		];
 	}
 
@@ -47,6 +65,8 @@ final readonly class TaskFields {
 			title: $field === self::TITLE ? $source->title : $this->title,
 			notes: $field === self::NOTES ? $source->notes : $this->notes,
 			completed: $field === self::COMPLETED ? $source->completed : $this->completed,
+			due: $field === self::DUE ? $source->due : $this->due,
+			reminders: $field === self::REMINDERS ? $source->reminders : $this->reminders,
 		);
 	}
 

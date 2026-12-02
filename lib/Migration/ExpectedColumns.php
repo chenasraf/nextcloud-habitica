@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Habitica\Migration;
 
 use OCA\Habitica\AppInfo\Application;
+use OCP\DB\Types;
 
 /**
  * Single source of truth for optional columns that queries depend on but that schema drift can
@@ -27,13 +28,16 @@ final class ExpectedColumns {
 	 * @return list<array{table: string, name: string, type: string, options: array<string, mixed>}>
 	 */
 	public static function all(): array {
-		return [];
+		return [
+			// links — the app-made due-time reminder (Version3). Links hydrate with SELECT *, so a
+			// missing column breaks every sync.
+			self::col('links', 'app_reminder', Types::STRING, ['notnull' => false, 'length' => 32]),
+		];
 	}
 
 	/**
 	 * @param array<string, mixed> $options
 	 * @return array{table: string, name: string, type: string, options: array<string, mixed>}
-	 * @psalm-suppress UnusedMethod Used as entries are added to {@see all()}
 	 */
 	private static function col(string $table, string $name, string $type, array $options): array {
 		return [

@@ -12,12 +12,14 @@ use OCA\Habitica\Db\SyncedListMapper;
 use OCA\Habitica\Habitica\Credentials;
 use OCA\Habitica\Habitica\HabiticaException;
 use OCA\Habitica\Service\CredentialStore;
+use OCA\Habitica\Service\UserPreferences;
 use OCA\Habitica\Sync\PairSync;
 use OCA\Habitica\Sync\SyncGuard;
 use OCA\Habitica\Sync\TaskPusher;
 use OCA\Habitica\Tasks\TaskListStore;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
+use OCP\IConfig;
 use OCP\IDBConnection;
 use OCP\IUserManager;
 use OCP\Lock\ILockingProvider;
@@ -82,7 +84,8 @@ class TaskPusherTest extends TestCase {
 			$taskLists,
 			$credentials,
 			$this->habitica,
-			new PairSync($this->links, $taskLists, $time),
+			new PairSync($this->links, $taskLists, new UserPreferences(Server::get(IConfig::class)), $time),
+			new UserPreferences(Server::get(IConfig::class)),
 			Server::get(ILockingProvider::class),
 			$this->jobs,
 			$this->createMock(LoggerInterface::class),
@@ -187,6 +190,7 @@ class TaskPusherTest extends TestCase {
 			$this->createConfiguredMock(CredentialStore::class, ['get' => new Credentials('id', 'token')]),
 			$failing,
 			$this->createMock(PairSync::class),
+			new UserPreferences(Server::get(IConfig::class)),
 			Server::get(ILockingProvider::class),
 			$this->jobs,
 			$this->createMock(LoggerInterface::class),

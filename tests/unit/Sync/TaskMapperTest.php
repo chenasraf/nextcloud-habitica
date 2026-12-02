@@ -116,7 +116,7 @@ class TaskMapperTest extends TestCase {
 
 		$this->assertNotNull($updated);
 		$task = TaskMapper::fromVTodo(1, 'a.ics', $updated, 0);
-		$this->assertEquals(new TaskFields('Buy oat milk', 'old', true), $task?->fields, 'notes were not asked for');
+		$this->assertEquals(new TaskFields('Buy oat milk', 'old', true, '2026-12-05'), $task?->fields, 'notes were not asked for');
 		$this->assertStringContainsString('DUE;VALUE=DATE:20261205', $updated);
 		$this->assertStringContainsString('CATEGORIES:errands', $updated);
 		$this->assertStringContainsString('PRIORITY:1', $updated);
@@ -147,6 +147,102 @@ class TaskMapperTest extends TestCase {
 		$this->assertSame(['text' => 'Title'], TaskMapper::todoUpdate($values, ['title', 'completed']));
 		$this->assertSame(['notes' => 'Notes'], TaskMapper::todoUpdate($values, ['notes']));
 		$this->assertSame([], TaskMapper::todoUpdate($values, ['completed']));
+	}
+
+	public function testDueDayIsReadInTheUsersTimeZone(): void {
+		$jerusalem = new \DateTimeZone('Asia/Jerusalem');
+		$lateEvening = TaskMapper::fromVTodo(1, 'a.ics', self::ics("SUMMARY:x\r\nDUE;TZID=Asia/Jerusalem:20261205T233000\r\n"), 0, $jerusalem);
+		$dateOnly = TaskMapper::fromVTodo(1, 'a.ics', self::ics("SUMMARY:x\r\nDUE;VALUE=DATE:20261205\r\n"), 0, $jerusalem);
+		$utc = TaskMapper::fromVTodo(1, 'a.ics', self::ics("SUMMARY:x\r\nDUE:20261205T223000Z\r\n"), 0, $jerusalem);
+
+		$this->assertSame('2026-12-05', $lateEvening?->fields->due);
+		$this->assertSame('2026-12-05T21:30:00Z', $lateEvening?->dueTime);
+		$this->assertSame('2026-12-05', $dateOnly?->fields->due);
+		$this->assertNull($dateOnly?->dueTime);
+		$this->assertSame('2026-12-06', $utc?->fields->due, '22:30 UTC is already the 6th in Jerusalem');
+	}
+
+	public function testHabiticaDateIsReadInTheUsersTimeZone(): void {
+		$jerusalem = new \DateTimeZone('Asia/Jerusalem');
+
+		$this->assertSame('2026-12-05', TaskMapper::todoFields(['date' => '2026-12-04T22:00:00.000Z'], $jerusalem)->due);
+		$this->assertNull(TaskMapper::todoFields(['date' => null], $jerusalem)->due);
+	}
+
+	public function testDueDayIsWrittenAsMidnightInTheUsersTimeZone(): void {
+		$update = TaskMapper::todoUpdate(new TaskFields('x', due: '2026-12-05'), ['due'], new \DateTimeZone('Asia/Jerusalem'));
+		$this->assertSame('2026-12-04T22:00:00.000Z', $update['date']);
+
+		$this->assertNull(TaskMapper::todoUpdate(new TaskFields('x'), ['due'])['date']);
+	}
+
+	public function testChangingTheDayKeepsTheTimeOfDay(): void {
+		$jerusalem = new \DateTimeZone('Asia/Jerusalem');
+		$ics = self::ics("SUMMARY:x\r\nDUE;TZID=Asia/Jerusalem:20261205T140000\r\n");
+
+		$updated = (string)TaskMapper::applyToVTodo($ics, new TaskFields('x', due: '2026-12-08'), ['due'], new \DateTimeImmutable(), $jerusalem);
+
+		$task = TaskMapper::fromVTodo(1, 'a.ics', $updated, 0, $jerusalem);
+		$this->assertSame('2026-12-08', $task?->fields->due);
+		$this->assertSame('2026-12-08T12:00:00Z', $task?->dueTime);
+	}
+
+	public function testDayWithoutATimeStaysADate(): void {
+		$updated = (string)TaskMapper::applyToVTodo(self::ics("SUMMARY:x\r\n"), new TaskFields('x', due: '2026-12-08'), ['due'], new \DateTimeImmutable());
+
+		$this->assertStringContainsString('DUE;VALUE=DATE:20261208', $updated);
+		$cleared = (string)TaskMapper::applyToVTodo($updated, new TaskFields('x'), ['due'], new \DateTimeImmutable());
+		$this->assertStringNotContainsString('DUE', $cleared);
+	}
+
+	public function testAlarmsBecomeReminderMoments(): void {
+		$ics = self::ics(
+			"SUMMARY:x\r\nDUE:20261205T140000Z\r\n"
+			. "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;RELATED=END:-PT15M\r\nEND:VALARM\r\n"
+			. "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:20261204T090000Z\r\nEND:VALARM\r\n"
+		);
+
+		$task = TaskMapper::fromVTodo(1, 'a.ics', $ics, 0);
+
+		$this->assertSame(['2026-12-04T09:00:00Z', '2026-12-05T13:45:00Z'], $task?->fields->reminders);
+	}
+
+	public function testWritingRemindersKeepsMatchingAlarmsAsTheyAre(): void {
+		$ics = self::ics(
+			"SUMMARY:x\r\nDUE:20261205T140000Z\r\n"
+			. "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;RELATED=END:-PT15M\r\nEND:VALARM\r\n"
+			. "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:20261204T090000Z\r\nEND:VALARM\r\n"
+		);
+
+		$updated = (string)TaskMapper::applyToVTodo($ics, new TaskFields('x', reminders: ['2026-12-05T13:45:00Z', '2026-12-05T08:00:00Z']), ['reminders'], new \DateTimeImmutable());
+
+		$this->assertStringContainsString('TRIGGER;RELATED=END:-PT15M', $updated, 'the relative alarm stays relative');
+		$this->assertStringNotContainsString('20261204T090000Z', $updated, 'the dropped reminder is gone');
+		$this->assertSame(['2026-12-05T08:00:00Z', '2026-12-05T13:45:00Z'], TaskMapper::fromVTodo(1, 'a.ics', $updated, 0)?->fields->reminders);
+	}
+
+	public function testHabiticaRemindersKeepTheirIdsAndLeaveTheAppReminderOut(): void {
+		$todo = ['reminders' => [
+			['id' => 'r1', 'time' => '2026-12-05T13:45:00.000Z'],
+			['id' => 'r2', 'time' => '2026-12-05T14:00:00.000Z'],
+		]];
+
+		$this->assertSame(['2026-12-05T13:45:00Z'], TaskMapper::todoFields($todo, appReminder: '2026-12-05T14:00:00Z')->reminders);
+
+		$update = TaskMapper::todoUpdate(new TaskFields('x', reminders: ['2026-12-05T13:45:00Z', '2026-12-06T08:00:00Z']), ['reminders'], current: $todo, appReminder: '2026-12-05T14:00:00Z');
+		$this->assertSame([
+			['time' => '2026-12-05T13:45:00.000Z', 'id' => 'r1'],
+			['time' => '2026-12-06T08:00:00.000Z'],
+			['time' => '2026-12-05T14:00:00.000Z', 'id' => 'r2'],
+		], $update['reminders']);
+	}
+
+	public function testNewVTodoCarriesTheDueDayAndReminders(): void {
+		$ics = TaskMapper::newVTodo(new TaskFields('x', due: '2026-12-05', reminders: ['2026-12-05T07:00:00Z']), 'u', new \DateTimeImmutable());
+
+		$task = TaskMapper::fromVTodo(1, 'u.ics', $ics, 0);
+		$this->assertSame('2026-12-05', $task?->fields->due);
+		$this->assertSame(['2026-12-05T07:00:00Z'], $task?->fields->reminders);
 	}
 
 	public function testTodoModified(): void {

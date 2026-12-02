@@ -13,6 +13,7 @@ use OCA\Habitica\Db\SyncedList;
 use OCA\Habitica\Db\SyncedListMapper;
 use OCA\Habitica\Habitica\HabiticaClient;
 use OCA\Habitica\Service\CredentialStore;
+use OCA\Habitica\Service\UserPreferences;
 use OCA\Habitica\Tasks\TaskListStore;
 use OCA\Habitica\Util\Json;
 use OCP\BackgroundJob\IJobList;
@@ -32,6 +33,7 @@ class TaskPusher {
 		private CredentialStore $credentials,
 		private HabiticaClient $habitica,
 		private PairSync $pairs,
+		private UserPreferences $preferences,
 		private ILockingProvider $locking,
 		private IJobList $jobs,
 		private LoggerInterface $logger,
@@ -70,7 +72,7 @@ class TaskPusher {
 			$result = new SyncResult();
 			$calendarId = $list->getCalendarId();
 			$data = $removed ? null : $this->taskLists->taskData($calendarId, $objectUri);
-			$task = $data !== null ? TaskMapper::fromVTodo($calendarId, $objectUri, $data, time()) : null;
+			$task = $data !== null ? TaskMapper::fromVTodo($calendarId, $objectUri, $data, time(), $this->preferences->timezone($uid)) : null;
 			$link = $this->links->findForTask($uid, $calendarId, $objectUri);
 
 			if ($link === null) {
@@ -80,8 +82,13 @@ class TaskPusher {
 				}
 				// A To-Do may already exist for this task under its alias, if linking it failed before.
 				$existing = $habitica->getTodo($credentials, TaskMapper::alias($task->uid));
-				$todo = $existing ?? $habitica->createTodo($credentials, TaskMapper::newTodo($task, $listTagId));
-				$this->pairs->link($uid, $calendarId, $objectUri, $task->uid, Json::stringAt($todo, 'id') ?? '', $existing !== null ? TaskMapper::todoFields($existing) : $task->fields);
+				if ($existing !== null) {
+					$this->pairs->link($uid, $calendarId, $objectUri, $task->uid, Json::stringAt($existing, 'id') ?? '', $this->pairs->todoFields($uid, $existing));
+					return;
+				}
+				$new = $this->pairs->newTodo($uid, $task, $listTagId);
+				$created = $habitica->createTodo($credentials, $new['todo']);
+				$this->pairs->link($uid, $calendarId, $objectUri, $task->uid, Json::stringAt($created, 'id') ?? '', $task->fields, $new['appReminder']);
 				return;
 			}
 

@@ -27,6 +27,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setHabiticaType(?string $habiticaType)
  * @method string|null getBaseline()
  * @method void setBaseline(?string $baseline)
+ * @method string|null getAppReminder()
+ * @method void setAppReminder(?string $appReminder)
  * @method int getSyncedAt()
  * @method void setSyncedAt(int $syncedAt)
  * @method int getCreatedAt()
@@ -42,6 +44,8 @@ class Link extends Entity {
 	protected string $habiticaId = '';
 	protected ?string $habiticaType = self::TYPE_TODO;
 	protected ?string $baseline = null;
+	/** The reminder moment the app added to the To-Do at the task's due time, if any */
+	protected ?string $appReminder = null;
 	protected int $syncedAt = 0;
 	protected int $createdAt = 0;
 

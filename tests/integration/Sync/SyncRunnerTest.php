@@ -10,6 +10,7 @@ use OCA\Habitica\Db\SyncedList;
 use OCA\Habitica\Db\SyncedListMapper;
 use OCA\Habitica\Habitica\Credentials;
 use OCA\Habitica\Service\CredentialStore;
+use OCA\Habitica\Service\UserPreferences;
 use OCA\Habitica\Sync\PairSync;
 use OCA\Habitica\Sync\SyncRunner;
 use OCA\Habitica\Sync\TaskMapper;
@@ -80,6 +81,8 @@ class SyncRunnerTest extends TestCase {
 		$this->links->deleteForUser(self::UID);
 		Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'last_sync_at');
 		Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'last_sync_error');
+		Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'due_time_reminder');
+		Server::get(IConfig::class)->setUserValue(self::UID, 'core', 'timezone', 'Asia/Jerusalem');
 	}
 
 	private function createCalendar(string $uri): int {
@@ -109,7 +112,8 @@ class SyncRunnerTest extends TestCase {
 			Server::get(IConfig::class),
 			$time,
 			Server::get(ISecureRandom::class),
-			new PairSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), $time),
+			new PairSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), new UserPreferences(Server::get(IConfig::class)), $time),
+			new UserPreferences(Server::get(IConfig::class)),
 			$this->createMock(LoggerInterface::class),
 		);
 	}
@@ -569,6 +573,63 @@ class SyncRunnerTest extends TestCase {
 		$this->habitica->failure = null;
 		$this->runner()->run(self::UID);
 		$this->assertNull($this->runner()->lastError(self::UID));
+	}
+
+	public function testDueDayAndRemindersReachHabitica(): void {
+		$this->addTask($this->calendarId, 'a', "SUMMARY:Pay rent\r\nDUE;TZID=Asia/Jerusalem:20261205T233000\r\n"
+			. "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;RELATED=END:-PT1H\r\nEND:VALARM");
+
+		$this->runner()->run(self::UID);
+
+		$todo = $this->habitica->todos[$this->onlyTodoId()];
+		$this->assertSame('2026-12-04T22:00:00.000Z', $todo['date'], 'midnight of the 5th in Jerusalem');
+		$this->assertSame('2026-12-05T20:30:00.000Z', $todo['reminders'][0]['time']);
+	}
+
+	public function testHabiticaDateChangeKeepsTheDueTime(): void {
+		$this->addTask($this->calendarId, 'a', "SUMMARY:Pay rent\r\nDUE;TZID=Asia/Jerusalem:20261205T233000");
+		$this->runner()->run(self::UID);
+		$id = $this->onlyTodoId();
+
+		$this->habitica->editInApp($id, ['date' => '2026-12-07T22:00:00.000Z'], '2099-01-01T00:00:00.000Z');
+		$this->runner()->run(self::UID);
+
+		$task = $this->task('a');
+		$this->assertSame('2026-12-08', $task->fields->due);
+		$this->assertSame('2026-12-08T21:30:00Z', $task->dueTime, 'still 23:30 in Jerusalem');
+		$this->assertSame(0, $this->runner()->run(self::UID)->updatedInHabitica, 'settled');
+	}
+
+	public function testReminderAddedInHabiticaReachesTheTask(): void {
+		$this->addTask($this->calendarId, 'a', "SUMMARY:Pay rent\r\nDUE;VALUE=DATE:20261205");
+		$this->runner()->run(self::UID);
+		$id = $this->onlyTodoId();
+
+		$this->habitica->editInApp($id, ['reminders' => [['id' => 'r1', 'time' => '2026-12-05T06:00:00.000Z']]], '2099-01-01T00:00:00.000Z');
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(['2026-12-05T06:00:00Z'], $this->task('a')->fields->reminders);
+	}
+
+	public function testDueTimeReminderIsAddedButNeverSyncedBack(): void {
+		Server::get(IConfig::class)->setUserValue(self::UID, 'habitica', 'due_time_reminder', '1');
+		$this->addTask($this->calendarId, 'a', "SUMMARY:Pay rent\r\nDUE:20261205T140000Z");
+
+		$this->runner()->run(self::UID);
+		$id = $this->onlyTodoId();
+		$this->assertSame('2026-12-05T14:00:00.000Z', $this->habitica->todos[$id]['reminders'][0]['time']);
+
+		$this->runner()->run(self::UID);
+		$this->assertSame([], $this->task('a')->fields->reminders, 'the task gets no alarm from it');
+
+		$this->editTask($this->calendarId, 'a', "SUMMARY:Pay rent\r\nDUE:20261205T160000Z");
+		$this->runner()->run(self::UID);
+		$this->assertSame(['2026-12-05T16:00:00.000Z'], array_column($this->habitica->todos[$id]['reminders'], 'time'), 'it follows the due time');
+
+		$this->editTask($this->calendarId, 'a', "SUMMARY:Pay rent\r\nDUE:20261205T160000Z\r\n"
+			. "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:20261205T120000Z\r\nEND:VALARM");
+		$this->runner()->run(self::UID);
+		$this->assertSame(['2026-12-05T12:00:00.000Z'], array_column($this->habitica->todos[$id]['reminders'], 'time'), 'a real reminder replaces it');
 	}
 
 	public function testConcurrentRunIsSkipped(): void {

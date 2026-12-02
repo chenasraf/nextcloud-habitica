@@ -22,6 +22,7 @@ final readonly class NextcloudTask {
 		public bool $cancelled,
 		public ?string $parentUid,
 		public int $lastModified,
+		public ?string $dueTime = null,
 	) {
 	}
 

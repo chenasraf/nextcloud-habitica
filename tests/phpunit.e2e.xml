@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         bootstrap="bootstrap.php"
+         xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/9.3/phpunit.xsd"
+         colors="true">
+  <testsuites>
+    <testsuite name="Habitica end-to-end">
+      <directory suffix="Test.php">e2e</directory>
+    </testsuite>
+  </testsuites>
+</phpunit>

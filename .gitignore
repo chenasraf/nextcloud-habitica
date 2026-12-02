@@ -17,3 +17,4 @@ tsconfig.app.tsbuildinfo
 .envrc
 tests/.phpunit.result.cache
 stats.html
+/tests/e2e/.ledger.json

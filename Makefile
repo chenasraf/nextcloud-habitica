@@ -283,7 +283,25 @@ test-docker:
 		exit 1; \
 	fi; \
 	echo "\x1b[33mRunning tests in container $$CONTAINER_ID for app $$APP_DIR\x1b[0m"; \
-	docker exec $$CONTAINER_ID phpunit -c apps-shared/$$APP_DIR/tests/phpunit.docker.xml
+	docker exec $(DOCKER_TEST_ENV) $$CONTAINER_ID phpunit -c apps-shared/$$APP_DIR/tests/$(PHPUNIT_CONFIG)
+
+PHPUNIT_CONFIG ?= phpunit.docker.xml
+DOCKER_TEST_ENV ?=
+
+# test-e2e:
+#  - Run the end-to-end sync test against a real Habitica account, inside the Nextcloud container
+#  - Needs HABITICA_USER_ID and HABITICA_API_TOKEN, read from .env through dotenvx when not set
+#  - Add-only: it creates prefixed test items and deletes exactly those (tests/e2e/Ledger.php)
+.PHONY: test-e2e
+test-e2e:
+	@if [ -z "$$HABITICA_E2E_ENV_LOADED" ] && command -v dotenvx >/dev/null 2>&1 && [ -f .env ]; then \
+		HABITICA_E2E_ENV_LOADED=1 exec dotenvx run -q -- $(MAKE) --no-print-directory test-e2e; \
+	fi; \
+	if [ -z "$$HABITICA_USER_ID" ] || [ -z "$$HABITICA_API_TOKEN" ]; then \
+		echo "\x1b[31mError: HABITICA_USER_ID and HABITICA_API_TOKEN must both be set\x1b[0m"; \
+		exit 1; \
+	fi; \
+	$(MAKE) --no-print-directory test-docker PHPUNIT_CONFIG=phpunit.e2e.xml DOCKER_TEST_ENV="-e HABITICA_USER_ID -e HABITICA_API_TOKEN"
 
 info_xsd_url=https://apps.nextcloud.com/schema/apps/info.xsd
 info_xsd=$(build_tools_directory)/info.xsd

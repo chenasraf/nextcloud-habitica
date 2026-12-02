@@ -64,6 +64,7 @@ Below is a rundown of the different targets you can run:
 | `make source`           | Builds a **source** tarball at `build/artifacts/source/<app>.tar.gz`.                                                              | Sharing source-only bundle.                 | Excludes tests, logs, node_modules, etc.                                                                         |
 | `make appstore`         | Builds an **App Store–ready** tarball at `build/artifacts/appstore/<app>.tar.gz`.                                                  | Upload to Nextcloud App Store.              | Aggressively excludes dev/test files & dotfiles.                                                                 |
 | `make test`             | Runs PHP unit tests (`tests/phpunit.xml` and optional `tests/phpunit.integration.xml`).                                            | CI or local test run.                       | Ensures Composer deps first.                                                                                     |
+| `make test-e2e`         | Runs the end-to-end sync test against a real Habitica account (`tests/phpunit.e2e.xml`).                                           | Manually, before a release.                 | Needs Habitica credentials; see [End-to-end sync test](#end-to-end-sync-test).                                   |
 | `make lint`             | Runs `make lint-ocp`, then lints JS (`pnpm lint`) and PHP (`composer run lint` via local `composer.phar` if needed).               | Pre-commit checks.                          | Requires corresponding scripts.                                                                                  |
 | `make lint-ocp`         | Checks every `OCP\…` symbol in `lib/` and `tests/` exists on the `min-version` in `appinfo/info.xml`.                              | Pre-commit (automatic); CI.                 | See [Server API compatibility](#server-api-compatibility).                                                       |
 | `make psalm`            | Runs Psalm static analysis over `lib/`, keeping its cache between runs.                                                            | Pre-commit (automatic); while fixing types. | CI runs `composer run psalm`, which starts cold.                                                                 |
@@ -596,6 +597,19 @@ class ApiTest extends TestCase {
 - **Naming convention**: Test files should end with `Test.php` (e.g., `ApiTest.php`)
 - **Docker vs local**: Docker testing is more reliable as it uses a fully configured Nextcloud
   environment
+
+#### End-to-end sync test
+
+`make test-e2e` syncs against a real Habitica account inside the Nextcloud container. It is never
+part of `make test`, `make test-docker` or CI, and needs `HABITICA_USER_ID` and
+`HABITICA_API_TOKEN`, read from `.env` through [dotenvx](https://dotenvx.com/) when they aren't set.
+
+The account can be one in real use: the test only touches items it created. It syncs a throwaway
+Nextcloud account through a tag of its own, names everything it creates with the `[nc-test] e2e`
+prefix, and records each Habitica ID in `tests/e2e/.ledger.json` before relying on it. Cleanup
+deletes only recorded IDs that still carry the prefix, at the end of the run and again at the start
+of the next one, so a run that crashed halfway is tidied up later. Habitica's rate limit makes a run
+take a few minutes.
 
 #### Resources
 

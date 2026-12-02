@@ -35,6 +35,8 @@ namespace OCA\Habitica;
  *
  * @psalm-type HabiticaPreferences = array{
  *   due_time_reminder: bool,
+ *   from_priority: list<string>,
+ *   to_priority: array<string, int>,
  * }
  *
  * @psalm-type HabiticaPreviewItem = array{

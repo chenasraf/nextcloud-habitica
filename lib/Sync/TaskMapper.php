@@ -34,7 +34,7 @@ final class TaskMapper {
 	/**
 	 * @return NextcloudTask|null Null when the object holds no VTODO or can't be parsed
 	 */
-	public static function fromVTodo(int $calendarId, string $objectUri, string $ics, int $lastModified, \DateTimeZone $tz = new \DateTimeZone('UTC')): ?NextcloudTask {
+	public static function fromVTodo(int $calendarId, string $objectUri, string $ics, int $lastModified, \DateTimeZone $tz = new \DateTimeZone('UTC'), DifficultyMap $difficulty = new DifficultyMap()): ?NextcloudTask {
 		$todo = self::parse($ics)[1] ?? null;
 		if ($todo === null) {
 			return null;
@@ -55,6 +55,7 @@ final class TaskMapper {
 				completed: $completed,
 				due: $due,
 				reminders: array_values(self::alarms($todo)),
+				difficulty: $difficulty->difficultyForPriority((int)self::text($todo, 'PRIORITY')),
 			),
 			completed: $completed,
 			cancelled: $status === 'CANCELLED',
@@ -77,13 +78,13 @@ final class TaskMapper {
 			'notes' => $task->fields->notes,
 			'alias' => self::alias($task->uid),
 			'tags' => [$listTagId],
-		] + self::todoUpdate($task->fields, [TaskFields::DUE, TaskFields::REMINDERS], $tz, [], $appReminder);
+		] + self::todoUpdate($task->fields, [TaskFields::DUE, TaskFields::REMINDERS, TaskFields::DIFFICULTY], $tz, [], $appReminder);
 	}
 
 	/**
 	 * A new VTODO for a Habitica To-Do.
 	 */
-	public static function newVTodo(TaskFields $fields, string $uid, \DateTimeInterface $now, \DateTimeZone $tz = new \DateTimeZone('UTC')): string {
+	public static function newVTodo(TaskFields $fields, string $uid, \DateTimeInterface $now, \DateTimeZone $tz = new \DateTimeZone('UTC'), DifficultyMap $difficulty = new DifficultyMap()): string {
 		$calendar = new VCalendar([
 			'PRODID' => '-//Nextcloud//Habitica//EN',
 		]);
@@ -102,6 +103,7 @@ final class TaskMapper {
 		if ($component instanceof VTodo) {
 			self::writeDue($component, $fields->due, $tz);
 			self::writeAlarms($component, $fields->reminders, $fields->title);
+			self::writePriority($component, $fields->difficulty, $difficulty);
 		}
 		return $calendar->serialize();
 	}
@@ -112,7 +114,7 @@ final class TaskMapper {
 	 * @param list<string> $fields Which of {@see TaskFields}' fields to write
 	 * @return string|null The updated object, or null when it holds no VTODO
 	 */
-	public static function applyToVTodo(string $ics, TaskFields $values, array $fields, \DateTimeInterface $now, \DateTimeZone $tz = new \DateTimeZone('UTC')): ?string {
+	public static function applyToVTodo(string $ics, TaskFields $values, array $fields, \DateTimeInterface $now, \DateTimeZone $tz = new \DateTimeZone('UTC'), DifficultyMap $difficulty = new DifficultyMap()): ?string {
 		[$calendar, $todo] = self::parse($ics) ?? [null, null];
 		if ($calendar === null || $todo === null) {
 			return null;
@@ -144,6 +146,9 @@ final class TaskMapper {
 		}
 		if (in_array(TaskFields::REMINDERS, $fields, true)) {
 			self::writeAlarms($todo, $values->reminders, $values->title);
+		}
+		if (in_array(TaskFields::DIFFICULTY, $fields, true)) {
+			self::writePriority($todo, $values->difficulty, $difficulty);
 		}
 		self::set($todo, 'LAST-MODIFIED', $now);
 		self::set($todo, 'DTSTAMP', $now);
@@ -192,6 +197,9 @@ final class TaskMapper {
 			}
 			$update['reminders'] = $reminders;
 		}
+		if (in_array(TaskFields::DIFFICULTY, $fields, true) && $values->difficulty !== null) {
+			$update['priority'] = DifficultyMap::habiticaPriority($values->difficulty);
+		}
 		return $update;
 	}
 
@@ -212,6 +220,7 @@ final class TaskMapper {
 			completed: ($todo['completed'] ?? false) === true,
 			due: $due,
 			reminders: array_values(array_filter(self::todoReminders($todo), fn (string $moment): bool => $moment !== $appReminder)),
+			difficulty: DifficultyMap::fromHabiticaPriority($todo['priority'] ?? null),
 		);
 	}
 
@@ -351,6 +360,18 @@ final class TaskMapper {
 			if ($alarm instanceof VAlarm) {
 				$alarm->add('TRIGGER', $at, ['VALUE' => 'DATE-TIME']);
 			}
+		}
+	}
+
+	private static function writePriority(VTodo $todo, ?string $difficulty, DifficultyMap $map): void {
+		if ($difficulty === null) {
+			return;
+		}
+		$priority = $map->priorityForDifficulty($difficulty);
+		if ($priority === 0) {
+			$todo->remove('PRIORITY');
+		} else {
+			self::set($todo, 'PRIORITY', $priority);
 		}
 	}
 

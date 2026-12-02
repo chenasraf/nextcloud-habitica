@@ -150,7 +150,7 @@ class SyncRunner {
 			if ($state->isActive($list)) {
 				continue;
 			}
-			foreach ($this->taskLists->tasks($list->getCalendarId(), $tz) as $task) {
+			foreach ($this->taskLists->tasks($list->getCalendarId(), $tz, $this->preferences->difficultyMap($uid)) as $task) {
 				if ($state->linkForTask($task->calendarId, $task->objectUri) === null) {
 					$tasks[] = $task;
 				}
@@ -189,7 +189,7 @@ class SyncRunner {
 		$tasks = [];
 		foreach ($state->lists as $list) {
 			if ($state->isActive($list)) {
-				foreach ($this->taskLists->tasks($list->getCalendarId(), $tz) as $task) {
+				foreach ($this->taskLists->tasks($list->getCalendarId(), $tz, $this->preferences->difficultyMap($uid)) as $task) {
 					$tasks[] = $task;
 				}
 			}
@@ -369,7 +369,7 @@ class SyncRunner {
 			$objectUri = $taskUid . '.ics';
 			$now = \DateTimeImmutable::createFromFormat('U', (string)$this->timeFactory->getTime()) ?: new \DateTimeImmutable();
 			try {
-				$this->taskLists->createTask($target->getCalendarId(), $objectUri, TaskMapper::newVTodo($fields, $taskUid, $now, $this->preferences->timezone($uid)));
+				$this->taskLists->createTask($target->getCalendarId(), $objectUri, TaskMapper::newVTodo($fields, $taskUid, $now, $this->preferences->timezone($uid), $this->preferences->difficultyMap($uid)));
 			} catch (\Exception $e) {
 				$this->logger->warning('Could not create a task for a Habitica To-Do', ['uid' => $uid, 'exception' => $e]);
 				$result->fail($fields->title . ': ' . $e->getMessage());

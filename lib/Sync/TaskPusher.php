@@ -72,7 +72,7 @@ class TaskPusher {
 			$result = new SyncResult();
 			$calendarId = $list->getCalendarId();
 			$data = $removed ? null : $this->taskLists->taskData($calendarId, $objectUri);
-			$task = $data !== null ? TaskMapper::fromVTodo($calendarId, $objectUri, $data, time(), $this->preferences->timezone($uid)) : null;
+			$task = $data !== null ? TaskMapper::fromVTodo($calendarId, $objectUri, $data, time(), $this->preferences->timezone($uid), $this->preferences->difficultyMap($uid)) : null;
 			$link = $this->links->findForTask($uid, $calendarId, $objectUri);
 
 			if ($link === null) {

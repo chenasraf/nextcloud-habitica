@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace OCA\Habitica\Service;
 
 use OCA\Habitica\AppInfo\Application;
+use OCA\Habitica\Sync\DifficultyMap;
+use OCA\Habitica\Util\Json;
 use OCP\IConfig;
 
 /**
@@ -15,6 +17,7 @@ use OCP\IConfig;
  */
 class UserPreferences {
 	private const KEY_DUE_TIME_REMINDER = 'due_time_reminder';
+	private const KEY_DIFFICULTY_MAP = 'difficulty_map';
 
 	public function __construct(
 		private IConfig $config,
@@ -47,5 +50,23 @@ class UserPreferences {
 
 	public function setDueTimeReminder(string $uid, bool $enabled): void {
 		$this->config->setUserValue($uid, Application::APP_ID, self::KEY_DUE_TIME_REMINDER, $enabled ? '1' : '0');
+	}
+
+	public function difficultyMap(string $uid): DifficultyMap {
+		$stored = Json::asArray(json_decode($this->config->getUserValue($uid, Application::APP_ID, self::KEY_DIFFICULTY_MAP), true));
+		return new DifficultyMap(Json::asArray($stored['from_priority'] ?? null), Json::asArray($stored['to_priority'] ?? null));
+	}
+
+	/**
+	 * @param array<array-key, mixed> $fromPriority Difficulty for each priority, 0 meaning none
+	 * @param array<array-key, mixed> $toPriority Priority written back for each difficulty
+	 */
+	public function setDifficultyMap(string $uid, array $fromPriority, array $toPriority): DifficultyMap {
+		$map = new DifficultyMap($fromPriority, $toPriority);
+		$this->config->setUserValue($uid, Application::APP_ID, self::KEY_DIFFICULTY_MAP, json_encode([
+			'from_priority' => $map->fromPriority,
+			'to_priority' => $map->toPriority,
+		], JSON_THROW_ON_ERROR));
+		return $map;
 	}
 }

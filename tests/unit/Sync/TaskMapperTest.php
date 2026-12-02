@@ -23,7 +23,7 @@ class TaskMapperTest extends TestCase {
 		$this->assertSame(7, $task->calendarId);
 		$this->assertSame('task-1.ics', $task->objectUri);
 		$this->assertSame('task-1', $task->uid);
-		$this->assertEquals(new TaskFields('Buy milk', 'Two litres, please'), $task->fields);
+		$this->assertEquals(new TaskFields('Buy milk', 'Two litres, please', difficulty: 'trivial'), $task->fields);
 		$this->assertSame(123, $task->lastModified);
 		$this->assertTrue($task->isOpen());
 		$this->assertFalse($task->isSubtask());
@@ -97,15 +97,15 @@ class TaskMapperTest extends TestCase {
 
 		$this->assertNotNull($task);
 		$this->assertSame('uid-1', $task->uid);
-		$this->assertEquals(new TaskFields('Water plants', "Balcony, too\nAnd the kitchen"), $task->fields);
+		$this->assertEquals(new TaskFields('Water plants', "Balcony, too\nAnd the kitchen", difficulty: 'trivial'), $task->fields);
 		$this->assertTrue($task->isOpen());
 		$this->assertStringNotContainsString('DESCRIPTION', TaskMapper::newVTodo(new TaskFields('x'), 'u', new \DateTimeImmutable()));
 	}
 
 	public function testTodoFields(): void {
-		$this->assertEquals(new TaskFields('Buy milk', 'note'), TaskMapper::todoFields(['text' => 'Buy milk', 'notes' => 'note']));
-		$this->assertEquals(new TaskFields('Buy milk', '', true), TaskMapper::todoFields(['text' => 'Buy milk', 'completed' => true]));
-		$this->assertEquals(new TaskFields('', ''), TaskMapper::todoFields(['text' => null]));
+		$this->assertEquals(new TaskFields('Buy milk', 'note', difficulty: 'easy'), TaskMapper::todoFields(['text' => 'Buy milk', 'notes' => 'note']));
+		$this->assertEquals(new TaskFields('Buy milk', '', true, difficulty: 'easy'), TaskMapper::todoFields(['text' => 'Buy milk', 'completed' => true]));
+		$this->assertEquals(new TaskFields('', '', difficulty: 'easy'), TaskMapper::todoFields(['text' => null]));
 	}
 
 	public function testApplyingFieldsKeepsEverythingElse(): void {
@@ -116,7 +116,7 @@ class TaskMapperTest extends TestCase {
 
 		$this->assertNotNull($updated);
 		$task = TaskMapper::fromVTodo(1, 'a.ics', $updated, 0);
-		$this->assertEquals(new TaskFields('Buy oat milk', 'old', true, '2026-12-05'), $task?->fields, 'notes were not asked for');
+		$this->assertEquals(new TaskFields('Buy oat milk', 'old', true, '2026-12-05', difficulty: 'hard'), $task?->fields, 'notes were not asked for');
 		$this->assertStringContainsString('DUE;VALUE=DATE:20261205', $updated);
 		$this->assertStringContainsString('CATEGORIES:errands', $updated);
 		$this->assertStringContainsString('PRIORITY:1', $updated);
@@ -243,6 +243,23 @@ class TaskMapperTest extends TestCase {
 		$task = TaskMapper::fromVTodo(1, 'u.ics', $ics, 0);
 		$this->assertSame('2026-12-05', $task?->fields->due);
 		$this->assertSame(['2026-12-05T07:00:00Z'], $task?->fields->reminders);
+	}
+
+	public function testPriorityMapsToDifficultyAndBack(): void {
+		$map = new \OCA\Habitica\Sync\DifficultyMap(['3' => 'medium']);
+
+		$this->assertSame('medium', TaskMapper::fromVTodo(1, 'a.ics', self::ics("SUMMARY:x\r\nPRIORITY:3\r\n"), 0, difficulty: $map)?->fields->difficulty);
+		$this->assertSame('trivial', TaskMapper::fromVTodo(1, 'a.ics', self::ics("SUMMARY:x\r\n"), 0)?->fields->difficulty);
+
+		$hard = (string)TaskMapper::applyToVTodo(self::ics("SUMMARY:x\r\nPRIORITY:7\r\n"), new TaskFields('x', difficulty: 'hard'), ['difficulty'], new \DateTimeImmutable());
+		$this->assertStringContainsString('PRIORITY:1', $hard);
+		$trivial = (string)TaskMapper::applyToVTodo($hard, new TaskFields('x', difficulty: 'trivial'), ['difficulty'], new \DateTimeImmutable());
+		$this->assertStringNotContainsString('PRIORITY', $trivial);
+	}
+
+	public function testDifficultyGoesToHabiticaAsItsNumber(): void {
+		$this->assertSame(['priority' => 1.5], TaskMapper::todoUpdate(new TaskFields('x', difficulty: 'medium'), ['difficulty']));
+		$this->assertSame('hard', TaskMapper::todoFields(['priority' => 2])->difficulty);
 	}
 
 	public function testTodoModified(): void {

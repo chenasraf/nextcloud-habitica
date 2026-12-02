@@ -68,7 +68,13 @@ describe('DashboardView', () => {
   })
 
   it('counts only lists that already sync, and offers to review the others', async () => {
-    const wrapper = await mountWith({ ...connected, synced_lists: 3, pending_lists: 1 })
+    ocs.get.mockImplementation(async (url: string) =>
+      url === '/first-sync'
+        ? { data: { lists: ['Work'], matched: [], to_habitica: [], to_nextcloud: [] } }
+        : { data: { ...connected, synced_lists: 3, pending_lists: 1 } },
+    )
+    const wrapper = mount(DashboardView)
+    await flushPromises()
 
     expect(wrapper.text()).toContain('2 task lists sync.')
     expect(wrapper.text()).toContain('Review before the first sync')

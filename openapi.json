@@ -68,11 +68,26 @@
             "Preferences": {
                 "type": "object",
                 "required": [
-                    "due_time_reminder"
+                    "due_time_reminder",
+                    "from_priority",
+                    "to_priority"
                 ],
                 "properties": {
                     "due_time_reminder": {
                         "type": "boolean"
+                    },
+                    "from_priority": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "to_priority": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "integer",
+                            "format": "int64"
+                        }
                     }
                 }
             },
@@ -1127,6 +1142,25 @@
                                         "nullable": true,
                                         "default": null,
                                         "description": "Add a Habitica reminder at a task's due time when it has none"
+                                    },
+                                    "from_priority": {
+                                        "type": "array",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "Habitica difficulty for each Nextcloud priority from 0 (none) to 9",
+                                        "items": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "to_priority": {
+                                        "type": "object",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "Nextcloud priority written for each Habitica difficulty, 0 meaning none",
+                                        "additionalProperties": {
+                                            "type": "integer",
+                                            "format": "int64"
+                                        }
                                     }
                                 }
                             }

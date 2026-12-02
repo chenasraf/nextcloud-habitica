@@ -632,6 +632,22 @@ class SyncRunnerTest extends TestCase {
 		$this->assertSame(['2026-12-05T12:00:00.000Z'], array_column($this->habitica->todos[$id]['reminders'], 'time'), 'a real reminder replaces it');
 	}
 
+	public function testPriorityAndDifficultyStayInStepWithoutLossyRewrites(): void {
+		$this->addTask($this->calendarId, 'a', "SUMMARY:Report\r\nPRIORITY:3");
+		$this->runner()->run(self::UID);
+		$id = $this->onlyTodoId();
+		$this->assertSame(2.0, $this->habitica->todos[$id]['priority'], 'priority 3 is Hard');
+
+		$this->editTask($this->calendarId, 'a', "SUMMARY:Report\r\nPRIORITY:4");
+		$this->habitica->updates = [];
+		$this->runner()->run(self::UID);
+		$this->assertSame([], $this->habitica->updates, 'still Hard, so nothing to write');
+
+		$this->habitica->editInApp($id, ['priority' => 1], '2099-01-01T00:00:00.000Z');
+		$this->runner()->run(self::UID);
+		$this->assertStringContainsString('PRIORITY:9', (string)$this->backend->getCalendarObject($this->calendarId, 'a.ics')['calendardata'], 'Easy comes back as priority 9');
+	}
+
 	public function testConcurrentRunIsSkipped(): void {
 		$locking = $this->createMock(ILockingProvider::class);
 		$locking->method('acquireLock')->willThrowException(new LockedException('habitica/sync/' . self::UID));

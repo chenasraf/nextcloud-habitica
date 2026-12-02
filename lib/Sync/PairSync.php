@@ -89,7 +89,7 @@ class PairSync {
 			TaskMapper::todoModified($todo),
 		);
 
-		$task = $this->applyToNextcloud($task, $plan, $tz, $result);
+		$task = $this->applyToNextcloud($task, $plan, $tz, $this->preferences->difficultyMap($uid), $result);
 		$appReminder = $this->appReminder($uid, $task, $plan->merged);
 		$this->applyToHabitica($habitica, $credentials, $link, $todo, $plan, $tz, $appReminder, $result);
 
@@ -167,18 +167,18 @@ class PairSync {
 	/**
 	 * @return NextcloudTask The task as it is afterwards
 	 */
-	private function applyToNextcloud(NextcloudTask $task, MergePlan $plan, \DateTimeZone $tz, SyncResult $result): NextcloudTask {
+	private function applyToNextcloud(NextcloudTask $task, MergePlan $plan, \DateTimeZone $tz, DifficultyMap $difficulty, SyncResult $result): NextcloudTask {
 		if ($plan->nextcloud === []) {
 			return $task;
 		}
 		$data = $this->taskLists->taskData($task->calendarId, $task->objectUri);
-		$updated = $data !== null ? TaskMapper::applyToVTodo($data, $plan->merged, $plan->nextcloud, $this->now(), $tz) : null;
+		$updated = $data !== null ? TaskMapper::applyToVTodo($data, $plan->merged, $plan->nextcloud, $this->now(), $tz, $difficulty) : null;
 		if ($updated === null) {
 			throw new \RuntimeException('The task could not be read');
 		}
 		$this->taskLists->updateTask($task->calendarId, $task->objectUri, $updated);
 		$result->updatedInNextcloud++;
-		return TaskMapper::fromVTodo($task->calendarId, $task->objectUri, $updated, $task->lastModified, $tz) ?? $task;
+		return TaskMapper::fromVTodo($task->calendarId, $task->objectUri, $updated, $task->lastModified, $tz, $difficulty) ?? $task;
 	}
 
 	public function now(): \DateTimeImmutable {

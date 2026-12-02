@@ -35,7 +35,9 @@ final class MergePlanner {
 			if ($nextcloudHashes[$field] === $habiticaHashes[$field]) {
 				continue;
 			}
-			$base = $baseline[$field] ?? TaskFields::defaultHash($field);
+			// A Baseline from before difficulty synced can't say who changed it. Habitica held a
+			// difficulty all along while the task's priority was never sent, so Habitica's stands.
+			$base = $baseline[$field] ?? ($field === TaskFields::DIFFICULTY ? $nextcloudHashes[$field] : TaskFields::defaultHash($field));
 			$nextcloudChanged = $nextcloudHashes[$field] !== $base;
 			$habiticaChanged = $habiticaHashes[$field] !== $base;
 

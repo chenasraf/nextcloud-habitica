@@ -98,6 +98,24 @@ class MergePlannerTest extends TestCase {
 		$this->assertSame(['completed'], $plan->nextcloud, 'completion in Habitica wins even though Nextcloud was edited later');
 	}
 
+	public function testBaselineWithoutDifficultyTakesHabiticas(): void {
+		$baseline = (new TaskFields('Buy milk'))->hashes();
+		unset($baseline['difficulty']);
+
+		$plan = MergePlanner::plan($baseline, new TaskFields('Buy milk', difficulty: 'trivial'), self::LATER, new TaskFields('Buy milk', difficulty: 'easy'), self::EARLIER);
+
+		$this->assertSame(['difficulty'], $plan->nextcloud);
+		$this->assertSame('easy', $plan->merged->difficulty);
+	}
+
+	public function testDifficultyChangedInNextcloudReachesHabitica(): void {
+		$base = new TaskFields('x', difficulty: 'hard');
+
+		$plan = MergePlanner::plan($base->hashes(), new TaskFields('x', difficulty: 'easy'), self::EARLIER, $base, self::LATER);
+
+		$this->assertSame(['difficulty'], $plan->habitica);
+	}
+
 	public function testUnknownBaselineFallsBackToTheLatestEdit(): void {
 		$plan = MergePlanner::plan([], new TaskFields('A'), self::EARLIER, new TaskFields('B'), self::LATER);
 

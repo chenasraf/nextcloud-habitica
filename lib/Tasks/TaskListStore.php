@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Habitica\Tasks;
 
 use OCA\DAV\CalDAV\CalDavBackend;
+use OCA\Habitica\Sync\DifficultyMap;
 use OCA\Habitica\Sync\TaskMapper;
 use Psr\Container\ContainerInterface;
 use Sabre\CalDAV\Xml\Property\SupportedCalendarComponentSet;
@@ -106,7 +107,7 @@ class TaskListStore {
 	 *
 	 * @return list<NextcloudTask>
 	 */
-	public function tasks(int $calendarId, \DateTimeZone $tz = new \DateTimeZone('UTC')): array {
+	public function tasks(int $calendarId, \DateTimeZone $tz = new \DateTimeZone('UTC'), DifficultyMap $difficulty = new DifficultyMap()): array {
 		$uris = [];
 		foreach ($this->backend()->getCalendarObjects($calendarId) as $object) {
 			if (strtolower(self::str($object['component'] ?? null) ?? '') === 'vtodo') {
@@ -122,7 +123,7 @@ class TaskListStore {
 				if ($data === null || $uri === null) {
 					continue;
 				}
-				$task = TaskMapper::fromVTodo($calendarId, $uri, $data, self::int($object['lastmodified'] ?? null), $tz);
+				$task = TaskMapper::fromVTodo($calendarId, $uri, $data, self::int($object['lastmodified'] ?? null), $tz, $difficulty);
 				if ($task !== null) {
 					$tasks[] = $task;
 				}

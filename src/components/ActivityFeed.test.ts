@@ -1,0 +1,76 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { nextcloudL10nMock } from '@/test-utils'
+import ActivityFeed, { type ActivityItem } from './ActivityFeed.vue'
+
+vi.mock('@nextcloud/l10n', () => nextcloudL10nMock)
+
+const ocs = vi.hoisted(() => ({ get: vi.fn() }))
+vi.mock('@/axios', () => ({ ocs }))
+
+function item(overrides: Partial<ActivityItem> = {}): ActivityItem {
+  return {
+    id: 1,
+    type: 'completed',
+    title: 'Buy milk',
+    exp: null,
+    gp: null,
+    level_up: false,
+    at: 1_700_000_000,
+    ...overrides,
+  }
+}
+
+describe('ActivityFeed', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  it('shows what a completion earned', async () => {
+    ocs.get.mockResolvedValue({
+      data: { items: [item({ exp: 12.5, gp: 3.2 })], more: false },
+    })
+    const wrapper = mount(ActivityFeed)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Completed "Buy milk"')
+    expect(wrapper.text()).toContain('+12.5 XP, +3.2 gold')
+  })
+
+  it('reports a level-up instead of experience', async () => {
+    ocs.get.mockResolvedValue({
+      data: { items: [item({ level_up: true, gp: 2 })], more: false },
+    })
+    const wrapper = mount(ActivityFeed)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Level up! +2 gold')
+    expect(wrapper.text()).not.toContain('XP')
+  })
+
+  it('loads older entries on request', async () => {
+    ocs.get.mockResolvedValueOnce({ data: { items: [item()], more: true } })
+    ocs.get.mockResolvedValueOnce({
+      data: { items: [item({ id: 2, type: 'failed', title: 'Habitica said no' })], more: false },
+    })
+    const wrapper = mount(ActivityFeed)
+    await flushPromises()
+
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+
+    expect(ocs.get).toHaveBeenLastCalledWith('/activity', { params: { limit: 20, offset: 1 } })
+    expect(wrapper.text()).toContain('Could not sync: Habitica said no')
+    expect(wrapper.find('button').exists()).toBe(false)
+  })
+
+  it('says when nothing has synced', async () => {
+    ocs.get.mockResolvedValue({ data: { items: [], more: false } })
+    const wrapper = mount(ActivityFeed)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Nothing has synced yet.')
+  })
+})

@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Habitica\Sync;
 
 use OCA\Habitica\AppInfo\Application;
+use OCA\Habitica\Db\Activity;
 use OCA\Habitica\Db\Link;
 use OCA\Habitica\Db\LinkMapper;
 use OCA\Habitica\Db\SyncedList;
@@ -16,6 +17,7 @@ use OCA\Habitica\Habitica\Credentials;
 use OCA\Habitica\Habitica\HabiticaClient;
 use OCA\Habitica\Habitica\HabiticaException;
 use OCA\Habitica\Habitica\InvalidCredentialsException;
+use OCA\Habitica\Service\ActivityLog;
 use OCA\Habitica\Service\CredentialStore;
 use OCA\Habitica\Service\NotConnectedException;
 use OCA\Habitica\Service\UserPreferences;
@@ -49,6 +51,7 @@ class SyncRunner {
 		private ISecureRandom $random,
 		private PairSync $pairs,
 		private UserPreferences $preferences,
+		private ActivityLog $activity,
 		private LoggerInterface $logger,
 	) {
 	}
@@ -74,6 +77,9 @@ class SyncRunner {
 		SyncGuard::enter($uid);
 		try {
 			$result = $this->sync($uid, $credentials, $confirmFirstSync);
+			foreach ($result->errors as $error) {
+				$this->activity->record($uid, Activity::FAILED, $error);
+			}
 			$this->config->setUserValue($uid, Application::APP_ID, self::KEY_LAST_SYNC, (string)$this->timeFactory->getTime());
 			$this->config->deleteUserValue($uid, Application::APP_ID, self::KEY_LAST_ERROR);
 			return $result;
@@ -110,13 +116,13 @@ class SyncRunner {
 	 * Why the most recent sync failed, until one succeeds again. The reason is a code, since a
 	 * background sync has no language to phrase it in.
 	 *
-	 * @return array{code: 'invalid_credentials'|'unreachable'|'failed', at: int}|null
+	 * @return array{code: 'invalid_credentials'|'rate_limited'|'unreachable'|'failed', at: int}|null
 	 */
 	public function lastError(string $uid): ?array {
 		$stored = Json::asArray(json_decode($this->config->getUserValue($uid, Application::APP_ID, self::KEY_LAST_ERROR), true));
 		$code = Json::stringAt($stored, 'code');
-		$at = $stored['at'] ?? null;
-		if (!in_array($code, ['invalid_credentials', 'unreachable', 'failed'], true) || !is_int($at)) {
+		$at = Json::intAt($stored, 'at');
+		if (!in_array($code, ['invalid_credentials', 'rate_limited', 'unreachable', 'failed'], true) || $at === null) {
 			return null;
 		}
 		return ['code' => $code, 'at' => $at];
@@ -125,6 +131,7 @@ class SyncRunner {
 	private function recordError(string $uid, \Exception $e): void {
 		$code = match (true) {
 			$e instanceof InvalidCredentialsException => 'invalid_credentials',
+			$e instanceof HabiticaException && $e->getCode() === 429 => 'rate_limited',
 			$e instanceof HabiticaException => 'unreachable',
 			default => 'failed',
 		};
@@ -347,6 +354,7 @@ class SyncRunner {
 			}
 			$state->addLink($this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, Json::stringAt($created, 'id') ?? '', $task->fields, $new['appReminder']));
 			$result->createdInHabitica++;
+			$this->activity->record($uid, Activity::ADDED_TO_HABITICA, $task->fields->title);
 		}
 	}
 
@@ -362,7 +370,9 @@ class SyncRunner {
 			if ($link !== null) {
 				if ($taggedList !== null && $state->isActive($taggedList) && $taggedList->getCalendarId() !== $link->getCalendarId()) {
 					$state->touch($link);
-					$this->move($link, $taggedList, $result);
+					if ($this->move($link, $taggedList, $result)) {
+						$this->activity->record($uid, Activity::MOVED, Json::stringAt($todo, 'text') ?? '');
+					}
 				}
 				continue;
 			}
@@ -393,16 +403,18 @@ class SyncRunner {
 			}
 			$state->addLink($this->pairs->link($uid, $target->getCalendarId(), $objectUri, $taskUid, (string)$habiticaId, $fields));
 			$result->createdInNextcloud++;
+			$this->activity->record($uid, Activity::ADDED_FROM_HABITICA, $fields->title);
 		}
 	}
 
-	private function move(Link $link, SyncedList $target, SyncResult $result): void {
+	private function move(Link $link, SyncedList $target, SyncResult $result): bool {
 		if (!$this->taskLists->moveTask($link->getCalendarId(), $target->getCalendarId(), $link->getObjectUri())) {
-			return;
+			return false;
 		}
 		$link->setCalendarId($target->getCalendarId());
 		$link->setSyncedAt($this->timeFactory->getTime());
 		$this->links->update($link);
 		$result->moved++;
+		return true;
 	}
 }

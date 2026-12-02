@@ -8,10 +8,12 @@ declare(strict_types=1);
 namespace OCA\Habitica\Sync;
 
 use OCA\Habitica\BackgroundJob\SyncUserJob;
+use OCA\Habitica\Db\Activity;
 use OCA\Habitica\Db\LinkMapper;
 use OCA\Habitica\Db\SyncedList;
 use OCA\Habitica\Db\SyncedListMapper;
 use OCA\Habitica\Habitica\HabiticaClient;
+use OCA\Habitica\Service\ActivityLog;
 use OCA\Habitica\Service\CredentialStore;
 use OCA\Habitica\Service\UserPreferences;
 use OCA\Habitica\Tasks\TaskListStore;
@@ -34,6 +36,7 @@ class TaskPusher {
 		private HabiticaClient $habitica,
 		private PairSync $pairs,
 		private UserPreferences $preferences,
+		private ActivityLog $activity,
 		private ILockingProvider $locking,
 		private IJobList $jobs,
 		private LoggerInterface $logger,
@@ -90,6 +93,7 @@ class TaskPusher {
 				$new = $this->pairs->newTodo($uid, $task, $listTagId);
 				$created = $habitica->createTodo($credentials, $new['todo']);
 				$this->pairs->link($uid, $calendarId, $objectUri, $task->uid, Json::stringAt($created, 'id') ?? '', $task->fields, $new['appReminder']);
+				$this->activity->record($uid, Activity::ADDED_TO_HABITICA, $task->fields->title);
 				return;
 			}
 

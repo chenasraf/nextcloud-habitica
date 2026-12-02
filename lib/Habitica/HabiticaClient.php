@@ -74,6 +74,16 @@ class HabiticaClient {
 	}
 
 	/**
+	 * The account's experience, gold and level.
+	 *
+	 * @return array<array-key, mixed>
+	 * @throws HabiticaException
+	 */
+	public function getStats(Credentials $credentials): array {
+		return Json::asArray(Json::asArray($this->request($credentials, 'GET', 'user?userFields=stats'))['stats'] ?? null);
+	}
+
+	/**
 	 * The account's open To-Dos.
 	 *
 	 * @return list<array<array-key, mixed>>

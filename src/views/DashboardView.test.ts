@@ -40,7 +40,9 @@ function result(overrides: Partial<SyncResult> = {}): SyncResult {
 }
 
 async function mountWith(status: SyncStatus) {
-  ocs.get.mockResolvedValue({ data: status })
+  ocs.get.mockImplementation(async (url: string) =>
+    url === '/activity' ? { data: { items: [], more: false } } : { data: status },
+  )
   const wrapper = mount(DashboardView)
   await flushPromises()
   return wrapper
@@ -71,7 +73,9 @@ describe('DashboardView', () => {
     ocs.get.mockImplementation(async (url: string) =>
       url === '/first-sync'
         ? { data: { lists: ['Work'], matched: [], to_habitica: [], to_nextcloud: [] } }
-        : { data: { ...connected, synced_lists: 3, pending_lists: 1 } },
+        : url === '/activity'
+          ? { data: { items: [], more: false } }
+          : { data: { ...connected, synced_lists: 3, pending_lists: 1 } },
     )
     const wrapper = mount(DashboardView)
     await flushPromises()

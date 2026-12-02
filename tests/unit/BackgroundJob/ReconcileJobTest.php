@@ -8,6 +8,7 @@ use OCA\Habitica\BackgroundJob\ReconcileJob;
 use OCA\Habitica\Db\SyncedListMapper;
 use OCA\Habitica\Habitica\Credentials;
 use OCA\Habitica\Habitica\HabiticaException;
+use OCA\Habitica\Service\ActivityLog;
 use OCA\Habitica\Service\CredentialStore;
 use OCA\Habitica\Service\NotConnectedException;
 use OCA\Habitica\Service\WebhookService;
@@ -29,6 +30,7 @@ class ReconcileJobTest extends TestCase {
 			$runner,
 			$credentials,
 			$webhooks ?? $this->createMock(WebhookService::class),
+			$this->createMock(ActivityLog::class),
 			$this->createMock(LoggerInterface::class),
 		);
 	}

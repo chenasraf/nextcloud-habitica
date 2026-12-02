@@ -64,6 +64,8 @@
         {{ pendingLine }}
         <a href="#" @click.prevent="previewDismissed = false">{{ strings.review }}</a>
       </p>
+
+      <ActivityFeed ref="activity" />
     </section>
   </div>
 </template>
@@ -81,6 +83,7 @@ import SwordIcon from '@icons/Sword.vue'
 import SyncIcon from '@icons/Sync.vue'
 
 import { ocs } from '@/axios'
+import ActivityFeed from '@/components/ActivityFeed.vue'
 import SyncPreview from '@/components/SyncPreview.vue'
 
 export interface SyncStatus {
@@ -89,7 +92,10 @@ export interface SyncStatus {
   synced_lists: number
   pending_lists: number
   last_sync_at: number | null
-  last_error: { code: 'invalid_credentials' | 'unreachable' | 'failed'; at: number } | null
+  last_error: {
+    code: 'invalid_credentials' | 'rate_limited' | 'unreachable' | 'failed'
+    at: number
+  } | null
   webhook: 'registered' | 'failing' | 'missing' | null
 }
 
@@ -118,6 +124,7 @@ function errorMessage(e: unknown, fallback: string): string {
 export default defineComponent({
   name: 'DashboardView',
   components: {
+    ActivityFeed,
     NcButton,
     NcDateTime,
     NcEmptyContent,
@@ -188,6 +195,11 @@ export default defineComponent({
             'habitica',
             'The last sync failed because Habitica no longer accepts your User ID and API Token. Connect your account again in the settings.',
           )
+        case 'rate_limited':
+          return t(
+            'habitica',
+            'The last sync was paused because Habitica limits how many requests can be made in a short time. It will be tried again automatically.',
+          )
         case 'unreachable':
           return t(
             'habitica',
@@ -256,12 +268,17 @@ export default defineComponent({
         this.messageType = 'error'
       } finally {
         this.syncing = false
+        this.reloadActivity()
       }
     },
     onFirstSync(data: { result: SyncResult; status: SyncStatus }) {
       this.status = data.status
       this.errors = []
       this.describe(data.result)
+      this.reloadActivity()
+    },
+    reloadActivity() {
+      ;(this.$refs.activity as InstanceType<typeof ActivityFeed> | undefined)?.reload()
     },
     describe(result: SyncResult) {
       if (!result.ran) {

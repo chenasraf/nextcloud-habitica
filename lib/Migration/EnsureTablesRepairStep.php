@@ -38,6 +38,7 @@ class EnsureTablesRepairStep implements IRepairStep {
 			[
 				Application::tableName('synced_lists'),
 				Application::tableName('links'),
+				Application::tableName('activity'),
 			],
 			fn (string $table): bool => !$this->db->tableExists($table),
 		);

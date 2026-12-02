@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Habitica\BackgroundJob;
 
 use OCA\Habitica\Db\SyncedListMapper;
+use OCA\Habitica\Service\ActivityLog;
 use OCA\Habitica\Service\CredentialStore;
 use OCA\Habitica\Service\NotConnectedException;
 use OCA\Habitica\Service\WebhookService;
@@ -33,6 +34,7 @@ class ReconcileJob extends TimedJob {
 		private SyncRunner $runner,
 		private CredentialStore $credentials,
 		private WebhookService $webhooks,
+		private ActivityLog $activity,
 		private LoggerInterface $logger,
 	) {
 		parent::__construct($time);
@@ -44,6 +46,7 @@ class ReconcileJob extends TimedJob {
 	 * @param mixed $argument
 	 */
 	protected function run($argument): void {
+		$this->activity->prune();
 		foreach ($this->syncedLists->findUserIds() as $uid) {
 			$credentials = $this->credentials->get($uid);
 			if ($credentials === null) {

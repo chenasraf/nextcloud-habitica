@@ -6,11 +6,13 @@ namespace OCA\Habitica\Tests\Integration\Sync;
 
 use OCA\DAV\CalDAV\CalDavBackend;
 use OCA\Habitica\BackgroundJob\SyncUserJob;
+use OCA\Habitica\Db\ActivityMapper;
 use OCA\Habitica\Db\LinkMapper;
 use OCA\Habitica\Db\SyncedList;
 use OCA\Habitica\Db\SyncedListMapper;
 use OCA\Habitica\Habitica\Credentials;
 use OCA\Habitica\Habitica\HabiticaException;
+use OCA\Habitica\Service\ActivityLog;
 use OCA\Habitica\Service\CreatedTags;
 use OCA\Habitica\Service\CredentialStore;
 use OCA\Habitica\Service\UserPreferences;
@@ -85,8 +87,9 @@ class TaskPusherTest extends TestCase {
 			$taskLists,
 			$credentials,
 			$this->habitica,
-			new PairSync($this->links, $taskLists, new UserPreferences(Server::get(IConfig::class)), $this->syncedLists, new CreatedTags(Server::get(IConfig::class)), $time),
+			new PairSync($this->links, $taskLists, new UserPreferences(Server::get(IConfig::class)), $this->syncedLists, new CreatedTags(Server::get(IConfig::class)), $this->activityLog($time), $time),
 			new UserPreferences(Server::get(IConfig::class)),
+			$this->activityLog($time),
 			Server::get(ILockingProvider::class),
 			$this->jobs,
 			$this->createMock(LoggerInterface::class),
@@ -98,12 +101,28 @@ class TaskPusherTest extends TestCase {
 		Server::get(IUserManager::class)->get(self::UID)?->delete();
 	}
 
+	private function activityLog(ITimeFactory $time): ActivityLog {
+		return new ActivityLog(Server::get(ActivityMapper::class), $time, $this->createMock(LoggerInterface::class));
+	}
+
+	/**
+	 * @return list<string> Type and title of each recorded Activity, oldest first
+	 */
+	private function activity(): array {
+		$entries = [];
+		foreach (array_reverse(Server::get(ActivityMapper::class)->findForUser(self::UID, 100, 0)) as $row) {
+			$entries[] = $row->getType() . ': ' . $row->getTitle();
+		}
+		return $entries;
+	}
+
 	private function cleanUp(): void {
 		foreach ($this->backend->getCalendarsForUser('principals/users/' . self::UID) as $calendar) {
 			$this->backend->deleteCalendar($calendar['id'], true);
 		}
 		$this->syncedLists->deleteForUser(self::UID);
 		$this->links->deleteForUser(self::UID);
+		Server::get(ActivityMapper::class)->deleteForUser(self::UID);
 	}
 
 	private function putTask(string $uid, string $properties, bool $create = true): void {
@@ -192,6 +211,7 @@ class TaskPusherTest extends TestCase {
 			$failing,
 			$this->createMock(PairSync::class),
 			new UserPreferences(Server::get(IConfig::class)),
+			$this->createMock(ActivityLog::class),
 			Server::get(ILockingProvider::class),
 			$this->jobs,
 			$this->createMock(LoggerInterface::class),

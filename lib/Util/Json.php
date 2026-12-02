@@ -31,6 +31,18 @@ final class Json {
 	}
 
 	/**
+	 * @param array<array-key, mixed> $data
+	 */
+	public static function numberAt(array $data, string $key): ?float {
+		if (!array_key_exists($key, $data)) {
+			return null;
+		}
+		/** @psalm-suppress MixedAssignment checked right below */
+		$value = $data[$key];
+		return is_int($value) || is_float($value) ? (float)$value : null;
+	}
+
+	/**
 	 * Reads a non-empty string nested under the given keys, or null when any step is missing.
 	 *
 	 * @param array<array-key, mixed> $data

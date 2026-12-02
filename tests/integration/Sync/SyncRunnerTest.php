@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace OCA\Habitica\Tests\Integration\Sync;
 
 use OCA\DAV\CalDAV\CalDavBackend;
+use OCA\Habitica\Db\ActivityMapper;
 use OCA\Habitica\Db\LinkMapper;
 use OCA\Habitica\Db\SyncedList;
 use OCA\Habitica\Db\SyncedListMapper;
 use OCA\Habitica\Habitica\Credentials;
+use OCA\Habitica\Service\ActivityLog;
 use OCA\Habitica\Service\CreatedTags;
 use OCA\Habitica\Service\CredentialStore;
 use OCA\Habitica\Service\UserPreferences;
@@ -74,12 +76,28 @@ class SyncRunnerTest extends TestCase {
 		Server::get(IUserManager::class)->get(self::UID)?->delete();
 	}
 
+	private function activityLog(ITimeFactory $time): ActivityLog {
+		return new ActivityLog(Server::get(ActivityMapper::class), $time, $this->createMock(LoggerInterface::class));
+	}
+
+	/**
+	 * @return list<string> Type and title of each recorded Activity, oldest first
+	 */
+	private function activity(): array {
+		$entries = [];
+		foreach (array_reverse(Server::get(ActivityMapper::class)->findForUser(self::UID, 100, 0)) as $row) {
+			$entries[] = $row->getType() . ': ' . $row->getTitle();
+		}
+		return $entries;
+	}
+
 	private function cleanUp(): void {
 		foreach ($this->backend->getCalendarsForUser('principals/users/' . self::UID) as $calendar) {
 			$this->backend->deleteCalendar($calendar['id'], true);
 		}
 		$this->syncedLists->deleteForUser(self::UID);
 		$this->links->deleteForUser(self::UID);
+		Server::get(ActivityMapper::class)->deleteForUser(self::UID);
 		Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'last_sync_at');
 		Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'last_sync_error');
 		Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'due_time_reminder');
@@ -114,8 +132,9 @@ class SyncRunnerTest extends TestCase {
 			Server::get(IConfig::class),
 			$time,
 			Server::get(ISecureRandom::class),
-			new PairSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), new UserPreferences(Server::get(IConfig::class)), $this->syncedLists, new CreatedTags(Server::get(IConfig::class)), $time),
+			new PairSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), new UserPreferences(Server::get(IConfig::class)), $this->syncedLists, new CreatedTags(Server::get(IConfig::class)), $this->activityLog($time), $time),
 			new UserPreferences(Server::get(IConfig::class)),
+			$this->activityLog($time),
 			$this->createMock(LoggerInterface::class),
 		);
 	}
@@ -701,6 +720,49 @@ class SyncRunnerTest extends TestCase {
 		$this->runner()->run(self::UID);
 
 		$this->assertSame(['list-tag'], $this->habitica->todos[$id]['tags']);
+	}
+
+	public function testActivityRecordsWhatSyncDidAndWhatCompletingEarned(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Buy milk');
+		$this->runner()->run(self::UID);
+		$this->editTask($this->calendarId, 'a', "SUMMARY:Buy milk\r\nSTATUS:COMPLETED");
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(['added_to_habitica: Buy milk', 'completed: Buy milk'], $this->activity());
+		$completed = Server::get(ActivityMapper::class)->findForUser(self::UID, 1, 0)[0];
+		$this->assertSame(12.5, $completed->getExp());
+		$this->assertSame(2.3, $completed->getGp());
+		$this->assertFalse($completed->getLevelUp());
+	}
+
+	public function testALevelUpIsRecordedInsteadOfExperience(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Buy milk');
+		$this->runner()->run(self::UID);
+		$habitica = new class extends FakeHabiticaClient {
+			public function scoreTodo(Credentials $credentials, string $todoId, bool $up): array {
+				parent::scoreTodo($credentials, $todoId, $up);
+				return ['delta' => 1, 'exp' => 3.0, 'gp' => 52.0, 'lvl' => 4];
+			}
+		};
+		$habitica->todos = $this->habitica->todos;
+		$this->habitica = $habitica;
+		$this->editTask($this->calendarId, 'a', "SUMMARY:Buy milk\r\nSTATUS:COMPLETED");
+		$this->runner()->run(self::UID);
+
+		$completed = Server::get(ActivityMapper::class)->findForUser(self::UID, 1, 0)[0];
+		$this->assertTrue($completed->getLevelUp());
+		$this->assertNull($completed->getExp());
+		$this->assertSame(2.0, $completed->getGp());
+	}
+
+	public function testFailedItemsAreRecorded(): void {
+		$this->habitica->failingTitles = ['Broken'];
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Broken');
+
+		$this->runner()->run(self::UID);
+
+		$this->assertCount(1, $this->activity());
+		$this->assertStringStartsWith('failed: ', $this->activity()[0]);
 	}
 
 	public function testOnlyUnusedTagsTheAppCreatedAreRemoved(): void {

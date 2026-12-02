@@ -29,6 +29,7 @@ class SyncedListService {
 		private SyncedListMapper $mapper,
 		private LinkMapper $links,
 		private CreatedTags $createdTags,
+		private ActivityLog $activity,
 		private TaskListStore $taskLists,
 		private CredentialStore $credentials,
 		private HabiticaClient $habitica,
@@ -158,6 +159,7 @@ class SyncedListService {
 		$this->mapper->deleteForUser($uid);
 		$this->links->deleteForUser($uid);
 		$this->createdTags->forget($uid);
+		$this->activity->forget($uid);
 	}
 
 	/**

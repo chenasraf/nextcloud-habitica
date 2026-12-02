@@ -7,16 +7,19 @@ declare(strict_types=1);
 
 namespace OCA\Habitica\Sync;
 
+use OCA\Habitica\Db\Activity;
 use OCA\Habitica\Db\Link;
 use OCA\Habitica\Db\LinkMapper;
 use OCA\Habitica\Db\SyncedListMapper;
 use OCA\Habitica\Habitica\Credentials;
 use OCA\Habitica\Habitica\HabiticaClient;
 use OCA\Habitica\Habitica\HabiticaException;
+use OCA\Habitica\Service\ActivityLog;
 use OCA\Habitica\Service\CreatedTags;
 use OCA\Habitica\Service\UserPreferences;
 use OCA\Habitica\Tasks\NextcloudTask;
 use OCA\Habitica\Tasks\TaskListStore;
+use OCA\Habitica\Util\Json;
 use OCP\AppFramework\Utility\ITimeFactory;
 
 /**
@@ -26,6 +29,8 @@ use OCP\AppFramework\Utility\ITimeFactory;
 class PairSync {
 	/** @var array<string, TagBook> by user, for the pass in progress */
 	private array $tagBooks = [];
+	/** @var array<string, array<array-key, mixed>|null> Habitica stats by user, as of the last score */
+	private array $stats = [];
 
 	public function __construct(
 		private LinkMapper $links,
@@ -33,6 +38,7 @@ class PairSync {
 		private UserPreferences $preferences,
 		private SyncedListMapper $syncedLists,
 		private CreatedTags $createdTags,
+		private ActivityLog $activity,
 		private ITimeFactory $timeFactory,
 	) {
 	}
@@ -43,6 +49,7 @@ class PairSync {
 	 * @throws HabiticaException
 	 */
 	public function beginPass(string $uid, HabiticaClient $habitica, Credentials $credentials): void {
+		unset($this->stats[$uid]);
 		$listTagIds = [];
 		foreach ($this->syncedLists->findForUser($uid) as $list) {
 			$tagId = $list->getListTagId();
@@ -180,9 +187,11 @@ class PairSync {
 		if ($task === null && $todo !== null && !$wasCompleted && !TaskMapper::todoFields($todo)->completed) {
 			$habitica->deleteTodo($credentials, $link->getHabiticaId());
 			$result->deletedInHabitica++;
+			$this->activity->record($link->getUserId(), Activity::REMOVED_FROM_HABITICA, TaskMapper::todoFields($todo)->title);
 		} elseif ($todo === null && $task !== null && !$wasCompleted && !$task->fields->completed) {
 			$this->taskLists->trashTask($task->calendarId, $task->objectUri);
 			$result->deletedInNextcloud++;
+			$this->activity->record($link->getUserId(), Activity::TRASHED, $task->fields->title);
 		}
 
 		$this->links->delete($link);
@@ -219,12 +228,57 @@ class PairSync {
 			$habitica->updateTodo($credentials, $todoId, $update);
 		}
 		if (in_array(TaskFields::COMPLETED, $fields, true)) {
-			$habitica->scoreTodo($credentials, $todoId, $plan->merged->completed);
+			$uid = $link->getUserId();
+			$before = $plan->merged->completed ? $this->stats($uid, $habitica, $credentials) : null;
+			$after = $habitica->scoreTodo($credentials, $todoId, $plan->merged->completed);
+			$this->stats[$uid] = $after;
 			if ($plan->merged->completed) {
 				$result->completedInHabitica++;
+				$this->recordCompletion($uid, $plan->merged->title, $before, $after);
 			}
 		}
 		$result->updatedInHabitica++;
+	}
+
+	/**
+	 * @return array<array-key, mixed>|null
+	 */
+	private function stats(string $uid, HabiticaClient $habitica, Credentials $credentials): ?array {
+		if (!array_key_exists($uid, $this->stats)) {
+			try {
+				$this->stats[$uid] = $habitica->getStats($credentials);
+			} catch (HabiticaException) {
+				$this->stats[$uid] = null;
+			}
+		}
+		return $this->stats[$uid];
+	}
+
+	/**
+	 * What completing a To-Do earned, from the stats before and after scoring it. Experience starts
+	 * over at a new level, so a level-up is reported instead of an experience gain.
+	 *
+	 * @param array<array-key, mixed>|null $before
+	 * @param array<array-key, mixed> $after
+	 */
+	private function recordCompletion(string $uid, string $title, ?array $before, array $after): void {
+		$number = static fn (?array $stats, string $key): ?float => $stats !== null ? Json::numberAt($stats, $key) : null;
+		$levelBefore = $number($before, 'lvl');
+		$levelAfter = $number($after, 'lvl');
+		$levelUp = $levelBefore !== null && $levelAfter !== null && $levelAfter > $levelBefore;
+		$expBefore = $number($before, 'exp');
+		$expAfter = $number($after, 'exp');
+		$gpBefore = $number($before, 'gp');
+		$gpAfter = $number($after, 'gp');
+
+		$this->activity->record(
+			$uid,
+			Activity::COMPLETED,
+			$title,
+			!$levelUp && $expBefore !== null && $expAfter !== null ? round($expAfter - $expBefore, 1) : null,
+			$gpBefore !== null && $gpAfter !== null ? round($gpAfter - $gpBefore, 1) : null,
+			$levelUp,
+		);
 	}
 
 	/**

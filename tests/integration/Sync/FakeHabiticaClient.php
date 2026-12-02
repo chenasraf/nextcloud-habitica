@@ -106,7 +106,17 @@ class FakeHabiticaClient extends HabiticaClient {
 			$this->todos[$todoId] = ['completed' => false, 'updatedAt' => $this->now] + $this->completed[$todoId];
 			unset($this->completed[$todoId]);
 		}
-		return ['delta' => 1, 'exp' => 10, 'gp' => 2];
+		$sign = $up ? 1 : -1;
+		$this->stats['exp'] += $sign * 12.5;
+		$this->stats['gp'] += $sign * 2.25;
+		return ['delta' => $sign] + $this->stats;
+	}
+
+	/** @var array{exp: float, gp: float, lvl: int} */
+	public array $stats = ['exp' => 100.0, 'gp' => 50.0, 'lvl' => 3];
+
+	public function getStats(Credentials $credentials): array {
+		return $this->stats;
 	}
 
 	/**

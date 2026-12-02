@@ -204,6 +204,8 @@ appstore:
 		--exclude="/.*" \
 		--exclude="/scripts" \
 		--exclude="/src" \
+		--exclude="/promo.png" \
+		--exclude="/screenshots" \
 		--exclude="rename-template.sh" \
 		--exclude="*.config.cjs" \
 		--exclude="*.config.js" \

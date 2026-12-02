@@ -485,7 +485,7 @@ export default {
     gap: 8px;
     cursor: pointer;
 
-    input[type="radio"] {
+    input[type='radio'] {
       cursor: pointer;
     }
 

@@ -86,8 +86,9 @@
       <table>
         <thead>
           <tr>
-            <th style="width: 50%">{{ strings.colMessage }}</th>
-            <th style="width: 30%">{{ strings.colAt }}</th>
+            <th style="width: 40%">{{ strings.colMessage }}</th>
+            <th style="width: 15%">{{ strings.colStatus }}</th>
+            <th style="width: 25%">{{ strings.colAt }}</th>
             <th style="width: 20%">{{ strings.colActions }}</th>
           </tr>
         </thead>
@@ -95,6 +96,12 @@
           <tr v-for="(hello, idx) in filteredHellos" :key="hello.id">
             <td class="ellipsis">
               <span class="mono">{{ hello.message }}</span>
+            </td>
+            <td>
+              <StatusBadge
+                :status="hello.synced ? 'success' : 'pending'"
+                :label="hello.synced ? strings.statusSynced : strings.statusLocal"
+              />
             </td>
             <td class="nowrap">
               <NcDateTime v-if="hello.at" :timestamp="new Date(hello.at).valueOf()" />
@@ -126,7 +133,6 @@
 <script>
 /**
  * Inner view rendered inside AppUserWrapper via <router-view>.
- * Matches your style: Options API, Nextcloud UI, axios, i18n placeholders.
  * Uses the Hello controller (GET/POST /hello).
  */
 import NcButton from '@nextcloud/vue/components/NcButton'
@@ -137,7 +143,8 @@ import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcDateTime from '@nextcloud/vue/components/NcDateTime'
 
-import axios from '@nextcloud/axios'
+import StatusBadge from '@/components/StatusBadge.vue'
+import { ocs } from '@/axios'
 import { t, n } from '@nextcloud/l10n'
 
 export default {
@@ -150,6 +157,7 @@ export default {
     NcEmptyContent,
     NcLoadingIcon,
     NcDateTime,
+    StatusBadge,
   },
   data() {
     return {
@@ -206,8 +214,11 @@ export default {
         emptyDesc: t('habitica', 'Try adding one using the form above.'),
         addExample: t('habitica', 'Add example'),
         colMessage: t('habitica', 'Message'),
+        colStatus: t('habitica', 'Status'),
         colAt: t('habitica', 'Time'),
         colActions: t('habitica', 'Actions'),
+        statusSynced: t('habitica', 'Synced'),
+        statusLocal: t('habitica', 'Local'),
         duplicate: t('habitica', 'Duplicate'),
         remove: t('habitica', 'Remove'),
         clearAll: t('habitica', 'Clear all'),
@@ -251,13 +262,14 @@ export default {
       try {
         this.loading = true
         // GET /hello -> { ocs: { data: { message, at } } }
-        const resp = await axios.get('/hello')
-        const data = resp?.data?.ocs?.data ?? {}
+        const resp = await ocs.get('/hello')
+        const data = resp.data
         if (data?.message) {
           this.hellos.unshift({
             id: genId(),
             message: data.message,
             at: data.at ?? null,
+            synced: true,
           })
         }
       } catch (e) {
@@ -279,11 +291,11 @@ export default {
           counter: 0,
         }
         // POST /hello -> { ocs: { data: { message, at } } }
-        const resp = await axios.post('/hello', { data: payload })
-        const data = resp?.data?.ocs?.data ?? {}
+        const resp = await ocs.post('/hello', { data: payload })
+        const data = resp.data
         const message = data?.message ?? `Hello, ${name}!`
         const at = data?.at ?? new Date().toISOString()
-        this.hellos.unshift({ id: genId(), message, at })
+        this.hellos.unshift({ id: genId(), message, at, synced: true })
         this.clearForm()
         this.formOpen = false
       } catch (e) {
@@ -296,7 +308,8 @@ export default {
     duplicate(index) {
       const src = this.hellos[index]
       if (!src) return
-      this.hellos.splice(index + 1, 0, { ...src, id: genId() })
+      // Duplicated items are local-only until synced
+      this.hellos.splice(index + 1, 0, { ...src, id: genId(), synced: false })
     },
 
     remove(index) {
@@ -308,10 +321,12 @@ export default {
     },
 
     seedOne() {
+      // Seeded examples are local-only
       this.hellos.push({
         id: genId(),
         message: '👋 Hello example',
         at: new Date().toISOString(),
+        synced: false,
       })
     },
   },

@@ -6,7 +6,7 @@ namespace OCA\Habitica\Controller;
 
 use OCA\Habitica\AppInfo\Application;
 use OCP\AppFramework\Controller;
-use OCP\AppFramework\Http\Attribute\FrontpageRoute;
+use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\TemplateResponse;
@@ -19,7 +19,6 @@ class PageController extends Controller {
 		IRequest $request,
 		private LoggerInterface $logger,
 	) {
-		$this->logger->info('Habitica page controller loaded');
 		parent::__construct($appName, $request);
 	}
 
@@ -32,11 +31,23 @@ class PageController extends Controller {
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
-	#[FrontpageRoute(verb: 'GET', url: '/')]
 	public function index(): TemplateResponse {
-		$this->logger->info('Habitica main page loaded');
 		return new TemplateResponse(Application::APP_ID, 'app', [
-			'script' => 'app',
+			'script' => Application::getViteEntryScript('app.ts'),
+			'style' => Application::getViteEntryScript('style.css'),
 		]);
+	}
+
+	/**
+	 * Main app page - catch all route
+	 *
+	 * @return TemplateResponse<Http::STATUS_OK,array{}>
+	 *
+	 * 200: OK
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function catchAll(string $path = ''): TemplateResponse {
+		return $this->index();
 	}
 }

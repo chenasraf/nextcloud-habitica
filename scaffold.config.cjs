@@ -7,16 +7,12 @@ const fs = require('node:fs')
 
 function getLatestMigration() {
   const migrationDir = 'lib/Migration'
-  try {
-    const files = fs.readdirSync(migrationDir)
-    const migrationFiles = files.sort((a, b) => a.localeCompare(b))
-    const latestMigration = migrationFiles[migrationFiles.length - 1]
-    const matches = /Version(\d+)/.exec(latestMigration)
-    const version = matches ? Number(matches[1]) + 1 : 0
-    return version
-  } catch (err) {
-    return 0
-  }
+  const files = fs.readdirSync(migrationDir)
+  const migrationFiles = files.sort((a, b) => a.localeCompare(b))
+  const latestMigration = migrationFiles[migrationFiles.length - 1]
+  const matches = /Version(\d+)/.exec(latestMigration)
+  const version = (matches ? Number(matches[1]) : 0) + 1
+  return version
 }
 
 // eslint-disable-next-line no-undef
@@ -26,11 +22,10 @@ module.exports = () => {
     component: {
       templates: ['gen/component'],
       output: 'src/components',
-      subDir: false,
     },
-    page: {
-      templates: ['gen/page'],
-      output: 'src/pages',
+    view: {
+      templates: ['gen/view'],
+      output: 'src/views',
       subDir: false,
     },
     command: {

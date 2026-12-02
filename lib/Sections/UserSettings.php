@@ -1,5 +1,10 @@
 <?php
 
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: Chen Asraf <contact@casraf.dev>
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 namespace OCA\Habitica\Sections;
 
 use OCA\Habitica\AppInfo;
@@ -12,8 +17,6 @@ class UserSettings implements IIconSection {
 		private IL10N $l,
 		private IURLGenerator $urlGenerator,
 	) {
-		$this->l = $l;
-		$this->urlGenerator = $urlGenerator;
 	}
 
 	public function getIcon(): string {

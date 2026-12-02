@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+// SPDX-FileCopyrightText: Chen Asraf <contact@casraf.dev>
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 namespace OCA\Habitica\Controller;
 
 use OCA\Habitica\AppInfo;
@@ -143,9 +146,9 @@ final class ApiController extends OCSController {
 		}
 
 		return new DataResponse([
-			'user_id' => $userId ?: null,
+			'user_id' => $userId !== '' ? $userId : null,
 			// Return plaintext back to the caller (current user) so the UI can reflect it.
-			'api_key' => $apiKey ?: null,
+			'api_key' => $apiKey !== '' ? $apiKey : null,
 		]);
 	}
 

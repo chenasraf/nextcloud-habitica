@@ -30,7 +30,7 @@ app_name=habitica
 repo_path=chenasraf/nextcloud-$(app_name)
 build_tools_directory=$(CURDIR)/build/tools
 source_build_directory=$(CURDIR)/build/artifacts/source
-source_intermediate_directory=$(CURDIR)/build/artifacts/intermediate-source
+source_intermediate_directory=$(CURDIR)/build/artifacts/intermediate-source/$(app_name)
 source_package_name=$(source_build_directory)/$(app_name)
 app_intermediate_directory=$(CURDIR)/build/artifacts/intermediate/$(app_name)
 appstore_build_directory=$(CURDIR)/build/artifacts/appstore
@@ -38,8 +38,13 @@ appstore_package_name=$(appstore_build_directory)/$(app_name)
 pnpm=$(shell which pnpm 2> /dev/null)
 composer=$(shell which composer 2> /dev/null)
 composer_phar=$(build_tools_directory)/composer.phar
+composer_bin := $(if $(composer),$(composer),php $(composer_phar))
 pnpm_wrapper=$(build_tools_directory)/pnpm.sh
 pnpm_cmd=$(if $(pnpm),$(pnpm),$(pnpm_wrapper))
+
+# Optional: Set path to Nextcloud installation for local testing
+# Can be overridden by environment variable: NEXTCLOUD_ROOT=/path make test
+NEXTCLOUD_ROOT ?=
 
 # Default target: install deps & build JS (and PHP if composer.json exists)
 all: build
@@ -59,22 +64,22 @@ ifneq (,$(wildcard $(CURDIR)/js/package.json))
 	make pnpm
 endif
 
+$(composer_phar):
+	@echo "No system composer found; installing local composer.phar"
+	mkdir -p $(build_tools_directory)
+	curl -sS https://getcomposer.org/installer | php
+	mv composer.phar $(composer_phar)
+
 # composer:
 #   - Use system composer if available, else download local composer.phar
 #   - Skip install if vendor/ already exists
 .PHONY: composer
-composer:
-ifeq (, $(composer))
-	@echo "No composer command available, downloading a copy from the web"
-	mkdir -p $(build_tools_directory)
-	curl -sS https://getcomposer.org/installer | php
-	mv composer.phar $(composer_phar)
-endif
+composer: $(if $(composer),, $(composer_phar))
 ifneq ("$(wildcard vendor)","")
 	@echo "Vendor directory already exists, skipping composer install"
 else
 	@echo "Installing composer dependencies..."
-	$(if $(composer),$(composer),php $(composer_phar)) install --prefer-dist
+	$(composer_bin) install --prefer-dist
 endif
 
 # Ensure a local pnpm wrapper exists if pnpm is not installed globally.
@@ -146,17 +151,20 @@ source:
 		--exclude="**/.git/**/*" \
 		--exclude="build" \
 		--exclude="tests" \
-		--exclude="src" \
+		--exclude="/scripts" \
+		--exclude="/src" \
 		--exclude="js/node_modules" \
 		--exclude="node_modules" \
 		--exclude="*.log" \
 		--exclude="dist/js/*.log" \
+		--exclude="rename-template.sh" \
 		$(CURDIR)/ $(source_intermediate_directory)
-	cd $(source_intermediate_directory) && \
-	tar czf $(source_package_name).tar.gz ../$(app_name)
+	cd $(CURDIR)/build/artifacts/intermediate-source && \
+	tar czf $(source_package_name).tar.gz $(app_name)
 
 # appstore:
 #   - Create an App Store tarball (strips tests, dotfiles, dev configs)
+#   - Installs only production dependencies (no dev deps)
 #   - Output: build/artifacts/appstore/$(app_name).tar.gz
 .PHONY: appstore
 appstore:
@@ -164,7 +172,10 @@ appstore:
 	mkdir -p $(app_intermediate_directory)
 	mkdir -p $(appstore_build_directory)
 	rm -rf $(appstore_package_name).tar.gz
-	rsync -vtr \
+	@echo "Installing production dependencies only..."
+	rm -rf vendor
+	$(composer_bin) install --no-dev --prefer-dist --optimize-autoloader
+	rsync -vtr --delete \
 		--exclude="**/.git/**/*" \
 		--exclude="**/.github/**/*" \
 		--exclude="build" \
@@ -172,8 +183,10 @@ appstore:
 		--exclude="Makefile" \
 		--exclude="*.log" \
 		--exclude="phpunit*xml" \
+		--exclude="psalm.xml" \
 		--exclude="composer.*" \
 		--exclude="node_modules" \
+		--exclude="vendor-bin" \
 		--exclude="dist/js/node_modules" \
 		--exclude="dist/js/tests" \
 		--exclude="dist/js/test" \
@@ -183,29 +196,135 @@ appstore:
 		--exclude="dist/js/karma.*" \
 		--exclude="dist/js/protractor.*" \
 		--exclude="package.json" \
+		--exclude="pnpm-lock.yaml" \
 		--exclude="bower.json" \
 		--exclude="karma.*" \
 		--exclude="protractor\.*" \
-		--exclude=".*" \
-		--exclude="dist/js/.*" \
-		--exclude="src" \
+		--exclude="/gen" \
+		--exclude="/.*" \
+		--exclude="/scripts" \
+		--exclude="/src" \
+		--exclude="rename-template.sh" \
+		--exclude="*.config.cjs" \
+		--exclude="*.config.js" \
+		--exclude="*.config.ts" \
+		--exclude="tsconfig*.json" \
 		$(CURDIR)/ $(app_intermediate_directory)
-	cd $(app_intermediate_directory) && \
-	tar czf $(appstore_package_name).tar.gz ../$(app_name)
+	cd $(CURDIR)/build/artifacts/intermediate && \
+	tar czf $(appstore_package_name).tar.gz $(app_name)
+	@echo "Restoring dev dependencies..."
+	$(composer_bin) install --prefer-dist
 
 # test:
-#   - Run PHP unit tests (standard + optional integration config)
+#   - Run PHP unit tests locally with a configured Nextcloud installation
+#   - Requires: A fully configured and installed Nextcloud instance with database
+#   - Auto-detects Nextcloud installation or uses NEXTCLOUD_ROOT (Makefile var or env var)
+#   - RECOMMENDED: Use 'make test-docker' instead (works in any environment)
 .PHONY: test
 test: composer
-	$(CURDIR)/vendor/phpunit/phpunit/phpunit -c tests/phpunit.xml
-	( test ! -f tests/phpunit.integration.xml ) || $(CURDIR)/vendor/phpunit/phpunit/phpunit -c tests/phpunit.integration.xml
+	@NC_ROOT="$(NEXTCLOUD_ROOT)"; \
+	if [ -n "$$NC_ROOT" ]; then \
+		NC_ROOT=$$(echo "$$NC_ROOT" | sed "s|^\\\~|$$HOME|" | sed "s|^~|$$HOME|"); \
+	fi; \
+	if [ -z "$$NC_ROOT" ]; then \
+		if [ -d "$(CURDIR)/../../../tests/bootstrap.php" ]; then \
+			NC_ROOT="$(CURDIR)/../../.."; \
+		fi; \
+	fi; \
+	if [ -z "$$NC_ROOT" ]; then \
+		echo "\x1b[33mCould not find Nextcloud installation.\x1b[0m"; \
+		echo ""; \
+		echo "Local testing requires a fully configured Nextcloud instance."; \
+		echo ""; \
+		echo "Options:"; \
+		echo "  1. Use Docker tests (recommended): \x1b[32mmake test-docker\x1b[0m"; \
+		echo "  2. Set NEXTCLOUD_ROOT in Makefile (line 47) or as env var:"; \
+		echo "     \x1b[32mNEXTCLOUD_ROOT=/path/to/nextcloud make test\x1b[0m"; \
+		echo ""; \
+		exit 1; \
+	fi; \
+	echo "\x1b[32mUsing Nextcloud root: $$NC_ROOT\x1b[0m"; \
+	NEXTCLOUD_ROOT="$$NC_ROOT" $(CURDIR)/vendor/phpunit/phpunit/phpunit -c tests/phpunit.xml; \
+	UNIT_EXIT=$$?; \
+	INTEG_EXIT=0; \
+	if [ -f tests/phpunit.integration.xml ]; then \
+		NEXTCLOUD_ROOT="$$NC_ROOT" $(CURDIR)/vendor/phpunit/phpunit/phpunit -c tests/phpunit.integration.xml; \
+		INTEG_EXIT=$$?; \
+	fi; \
+	exit $$((UNIT_EXIT + INTEG_EXIT))
+
+# test-docker:
+#  - Run PHP unit tests inside a Nextcloud Docker container
+#  - Automatically finds the running Nextcloud container and app directory
+#  - Works with various Nextcloud dev environments (nextcloud-dev, custom setups, etc.)
+.PHONY: test-docker
+test-docker:
+	@echo "\x1b[33mSearching for Nextcloud container...\x1b[0m"; \
+	CONTAINER_ID=$$(docker ps --format "{{.ID}}\t{{.Image}}" | grep -iE 'nextcloud.*php|php.*nextcloud' | head -1 | cut -f1); \
+	if [ -z "$$CONTAINER_ID" ]; then \
+		CONTAINER_ID=$$(docker ps --format "{{.ID}}\t{{.Image}}" | grep -i nextcloud | head -1 | cut -f1); \
+	fi; \
+	if [ -z "$$CONTAINER_ID" ]; then \
+		CONTAINER_ID=$$(docker ps --format "{{.ID}}\t{{.Names}}" | grep -i nextcloud | head -1 | cut -f1); \
+	fi; \
+	if [ -z "$$CONTAINER_ID" ]; then \
+		echo "\x1b[31mError: No running Nextcloud container found\x1b[0m"; \
+		echo "Looking for containers with 'nextcloud' in image or container name"; \
+		exit 1; \
+	fi; \
+	if ! docker exec $$CONTAINER_ID which phpunit >/dev/null 2>&1; then \
+		echo "\x1b[31mError: Container $$CONTAINER_ID does not have phpunit installed\x1b[0m"; \
+		echo "Found container but it may not be the Nextcloud PHP container"; \
+		exit 1; \
+	fi; \
+	APP_DIR=$$(basename $(CURDIR)); \
+	if ! docker exec $$CONTAINER_ID test -d "apps-shared/$$APP_DIR/tests"; then \
+		echo "\x1b[31mError: App directory apps-shared/$$APP_DIR not found in container\x1b[0m"; \
+		exit 1; \
+	fi; \
+	echo "\x1b[33mRunning tests in container $$CONTAINER_ID for app $$APP_DIR\x1b[0m"; \
+	docker exec $$CONTAINER_ID phpunit -c apps-shared/$$APP_DIR/tests/phpunit.docker.xml
+
+info_xsd_url=https://apps.nextcloud.com/schema/apps/info.xsd
+info_xsd=$(build_tools_directory)/info.xsd
+
+$(info_xsd):
+	@mkdir -p $(build_tools_directory)
+	curl -sS -o $(info_xsd) $(info_xsd_url)
+
+# lint-appinfo:
+#   - Validate appinfo/info.xml against the Nextcloud App Store XSD schema
+.PHONY: lint-appinfo
+lint-appinfo: $(info_xsd)
+	@echo "\x1b[33mValidating appinfo/info.xml against Nextcloud schema...\x1b[0m"
+	@xmllint --noout --schema $(info_xsd) appinfo/info.xml
+	@echo "\x1b[32mappinfo/info.xml is valid.\x1b[0m"
+
+# lint-ocp:
+#   - Check every OCP symbol lib/ and tests/ use against appinfo's min-version
+#   - Psalm analyses one set of OCP stubs and `make test` runs against whichever
+#     server is checked out locally, so neither notices a symbol that arrived
+#     after the oldest supported server — only CI's oldest matrix leg does
+.PHONY: lint-ocp
+lint-ocp:
+	@echo "\x1b[33mChecking OCP symbols against the supported server range...\x1b[0m"
+	@php scripts/check-ocp-compat.php
 
 # lint:
 #   - Lint JS via pnpm and PHP via composer script "lint"
 .PHONY: lint
-lint: $(pnpm_wrapper)
-	$(pnpm_cmd) lint
-	$(composer_phar) run lint
+lint: lint-ocp
+	pnpm lint
+	$(composer_bin) run lint
+
+# psalm:
+#   - Static analysis over lib/
+#   - Keeps Psalm's cache (in the system temp dir) so repeat runs only re-analyse
+#     what changed. CI runs the composer script instead, which starts cold.
+.PHONY: psalm
+psalm:
+	@echo "\x1b[33mRunning static analysis...\x1b[0m"
+	@$(CURDIR)/vendor/bin/psalm --threads=1 --monochrome
 
 # php-cs-fixer:
 #   - Fix staged PHP files with PHP-CS-Fixer shim (checks syntax first)
@@ -224,9 +343,9 @@ php-cs-fixer:
 # format:
 #   - Format JS and PHP (composer script "cs:fix")
 .PHONY: format
-format: $(pnpm_wrapper)
-	$(pnpm_cmd) format
-	PHP_CS_FIXER_IGNORE_ENV=true $(composer_phar) run cs:fix
+format:
+	pnpm format
+	PHP_CS_FIXER_IGNORE_ENV=true $(composer_bin) run cs:fix
 
 # openapi:
 #   - Generate OpenAPI spec via composer script "openapi"
@@ -234,8 +353,36 @@ format: $(pnpm_wrapper)
 .PHONY: openapi
 openapi:
 	@echo "\x1b[33mGenerating OpenAPI documentation...\x1b[0m"
-	$(if $(composer),$(composer),php $(composer_phar)) run openapi
+	$(composer_bin) run openapi
 	@echo "\x1b[32mOpenAPI documentation generated at build/openapi/openapi.json\x1b[0m"
+
+update-pnpm-deps:
+	@echo "\x1b[33mUpdating pnpm dependencies and lockfile...\x1b[0m"
+	$(pnpm_cmd) update
+	@echo "\x1b[32mDependencies updated and lockfile refreshed.\x1b[0m"
+
+update-composer-deps:
+	@echo "\x1b[33mUpdating Composer dependencies and lockfile...\x1b[0m"
+	$(composer_bin) update
+	@echo "\x1b[32mDependencies updated and lockfile refreshed.\x1b[0m"
+
+update-deps:
+	@if [ -n "$$(git status --porcelain)" ]; then \
+		echo "\x1b[31mError: Working directory is not clean. Please commit or stash changes first.\x1b[0m"; \
+		git status --short; \
+		exit 1; \
+	fi
+	@$(MAKE) update-pnpm-deps update-composer-deps
+	git add package.json pnpm-lock.yaml composer.lock vendor-bin/*/composer.lock
+	git commit -m "chore(deps): update dependencies"
+	@echo "\x1b[36mAll dependencies updated.\x1b[0m"
+	@echo "\x1b[36mPush changes? [Y/n]\x1b[0m"
+	@read ans; \
+		if [ "$$ans" != "n" ] && [ "$$ans" != "N" ]; then \
+			git push; \
+		else \
+			echo "Changes not pushed."; \
+		fi
 
 # csr:
 #	- Generate a new private key and self-signed certificate for signing releases
@@ -319,7 +466,7 @@ release:
 		rm -f "$${TMPF}"; \
 		exit 1; \
 	fi; \
-	echo "\x1b[33mSigning with key $$KEY_FILE\x1b0m"; \
+	echo "\x1b[33mSigning with key $$KEY_FILE\x1b[0m"; \
 	echo; \
 	SIGNATURE="$$(openssl dgst -sha512 -sign "$$KEY_FILE" "$${TMPF}" | openssl base64 | tr -d '\n')"; \
 	rm -f "$${TMPF}"; \

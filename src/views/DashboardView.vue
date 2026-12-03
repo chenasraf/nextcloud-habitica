@@ -153,7 +153,7 @@ export default defineComponent({
       errors: [] as string[],
       settingsUrl: generateUrl('/settings/user/habitica'),
       strings: {
-        title: t('habitica', 'Habitica sync'),
+        title: t('habitica', 'Habitica Sync'),
         notConnectedTitle: t('habitica', 'Connect your Habitica account'),
         notConnectedDescription: t(
           'habitica',

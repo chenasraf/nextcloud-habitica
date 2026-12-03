@@ -1,5 +1,5 @@
 name: Feature Request
-description: Suggest a new feature or enhancement for the Habitica app
+description: Suggest a new feature or enhancement for Habitica Sync
 labels: ["enhancement"]
 body:
   - type: markdown

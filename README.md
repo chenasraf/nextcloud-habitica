@@ -3,13 +3,16 @@ SPDX-FileCopyrightText: Chen Asraf <contact@casraf.dev>
 SPDX-License-Identifier: CC0-1.0
 -->
 
-# Habitica for Nextcloud
+# Habitica Sync
 
 Keep your Nextcloud Tasks and your [Habitica](https://habitica.com) To-Dos in step, both ways. Tick
 a task off in the Tasks app, on your phone over CalDAV or in Habitica, and the other side follows —
 and Habitica hands out the experience and gold for it.
 
-![The Habitica dashboard in Nextcloud](promo.png)
+Habitica Sync is an independent project, not affiliated with or endorsed by HabitRPG, Inc., the
+makers of Habitica.
+
+![The Habitica Sync dashboard in Nextcloud](promo.png)
 
 - [Features](#features)
 - [Installation](#installation)
@@ -36,9 +39,9 @@ and Habitica hands out the experience and gold for it.
 
 ## Installation
 
-Install **Habitica** from the Nextcloud App Store (_Apps → Organization_), or download a release
-from [GitHub](https://github.com/chenasraf/nextcloud-habitica/releases) and extract it into your
-server's `apps/` folder.
+Install **Habitica Sync** from the Nextcloud App Store (_Apps → Organization_), or download a
+release from [GitHub](https://github.com/chenasraf/nextcloud-habitica/releases) and extract it into
+your server's `apps/` folder.
 
 The app requires:
 
@@ -50,16 +53,16 @@ The app requires:
 
 ## Getting started
 
-1. Open **Personal settings → Habitica**.
+1. Open **Personal settings → Habitica Sync**.
 2. In Habitica, open **Settings → Site Data** (_API_ on older layouts) and copy your **User ID** and
    **API Token**. Paste them into the settings page and click **Connect**.
 3. Under **Task lists**, switch on the lists you want to sync, or click **Create a Habitica task
    list** to start a fresh one. Mark one of them as **Default**: To-Dos created in Habitica without
    a list tag go there.
-4. Open the **Habitica** app from the navigation bar. Click **Review the first sync** to see what
-   will be matched and created, then **Start syncing**.
+4. Open **Habitica Sync** from the navigation bar. Click **Review the first sync** to see what will
+   be matched and created, then **Start syncing**.
 
-![Habitica settings in Nextcloud](screenshots/settings.png)
+![Habitica Sync settings in Nextcloud](screenshots/settings.png)
 
 From then on, sync runs by itself. **Sync now** on the dashboard runs it on demand.
 

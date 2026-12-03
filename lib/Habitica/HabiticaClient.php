@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace OCA\Habitica\Habitica;
 
+use OCA\Habitica\AppInfo\Application;
 use OCA\Habitica\Util\Json;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Http\Client\IClientService;
@@ -25,7 +26,7 @@ class HabiticaClient {
 	 * Habitica asks third-party tools to identify themselves as "<author's user ID>-<tool name>".
 	 */
 	public const AUTHOR_ID = '5d4ecc1c-8fc0-4a24-bb7d-503e11586257';
-	public const APP_NAME = 'NextcloudHabitica';
+	public const APP_NAME = 'habitica-nextcloud-sync';
 
 	private const MAX_ATTEMPTS = 3;
 	/** Longest single wait, so a misreported reset time can't stall a request indefinitely. */
@@ -44,7 +45,7 @@ class HabiticaClient {
 		private Sleeper $sleeper,
 		private LoggerInterface $logger,
 	) {
-		$this->cache = $cacheFactory->createDistributed('habitica');
+		$this->cache = $cacheFactory->createDistributed(Application::APP_ID);
 	}
 
 	/**

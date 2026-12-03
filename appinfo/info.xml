@@ -5,8 +5,8 @@
 		SPDX-License-Identifier: CC0-1.0
 	-->
 	<id>habitica</id>
-	<name>Habitica</name>
-	<summary>Sync your Nextcloud Tasks with Habitica To-Dos, both ways</summary>
+	<name>Habitica Sync</name>
+	<summary>Sync your Nextcloud Tasks with your Habitica To-Dos, both ways</summary>
 	<description><![CDATA[
 Keep your Nextcloud Tasks and your [Habitica](https://habitica.com) To-Dos in step. Tick a task off in the Tasks app, on your phone over CalDAV or in Habitica, and the other side follows — and Habitica hands out the experience and gold for it.
 
@@ -26,6 +26,8 @@ Keep your Nextcloud Tasks and your [Habitica](https://habitica.com) To-Dos in st
 - Optional Habitica reminders at a task's due time
 
 Only To-Dos sync: Dailies, Habits and Rewards are left alone. Deleting an open task deletes its To-Do and the other way around; deleting a completed one only stops syncing it.
+
+Habitica Sync is an independent project, not affiliated with or endorsed by HabitRPG, Inc., the makers of Habitica.
 
 Changes made in Nextcloud reach Habitica right away. Changes made in Habitica arrive within seconds when Habitica can reach your server over the internet, and within about 20 minutes otherwise. Background jobs should run through system cron.
 ]]></description>
@@ -68,7 +70,7 @@ Changes made in Nextcloud reach Habitica right away. Changes made in Habitica ar
 	</settings>
 	<navigations>
 		<navigation role="all">
-			<name>Habitica</name>
+			<name>Habitica Sync</name>
 			<route>habitica.page.index</route>
 			<icon>app.svg</icon>
 			<order>6</order>

@@ -29,7 +29,7 @@ class UserSettings implements IIconSection {
 	}
 
 	public function getName(): string {
-		return $this->l->t('Habitica');
+		return $this->l->t('Habitica Sync');
 	}
 
 	public function getPriority(): int {

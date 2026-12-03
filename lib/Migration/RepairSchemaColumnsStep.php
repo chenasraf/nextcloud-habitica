@@ -45,7 +45,7 @@ class RepairSchemaColumnsStep implements IRepairStep {
 			$parts[] = 'dropped leftover column(s) ' . implode(', ', $result->dropped);
 		}
 
-		$message = 'Habitica: ' . implode('; ', $parts) . '. See "occ habitica:repair-schema".';
+		$message = 'Habitica Sync: ' . implode('; ', $parts) . '. See "occ habitica:repair-schema".';
 		$output->info($message);
 		$this->logger->warning($message);
 	}

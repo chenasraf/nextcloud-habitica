@@ -48,7 +48,7 @@ class EnsureTablesRepairStep implements IRepairStep {
 		}
 
 		$message = sprintf(
-			'Habitica tables are missing (%s). Tasks will not sync until this is fixed. '
+			'Habitica Sync tables are missing (%s). Tasks will not sync until this is fixed. '
 			. 'Run "occ upgrade" (or "occ migrations:migrate habitica") to recreate them.',
 			implode(', ', $missing),
 		);

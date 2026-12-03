@@ -30,7 +30,9 @@ class SyncedListMapper extends QBMapper {
 			->from($this->getTableName())
 			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($uid)))
 			->orderBy('id');
-		return $this->findEntities($qb);
+		/** @var list<SyncedList> $entities Older servers declare a plain array. */
+		$entities = $this->findEntities($qb);
+		return $entities;
 	}
 
 	/**
@@ -43,7 +45,9 @@ class SyncedListMapper extends QBMapper {
 		$qb->select('*')
 			->from($this->getTableName())
 			->where($qb->expr()->eq('calendar_id', $qb->createNamedParameter($calendarId, IQueryBuilder::PARAM_INT)));
-		return $this->findEntities($qb);
+		/** @var list<SyncedList> $entities Older servers declare a plain array. */
+		$entities = $this->findEntities($qb);
+		return $entities;
 	}
 
 	/**

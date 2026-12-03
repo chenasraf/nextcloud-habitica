@@ -162,6 +162,7 @@ class ReconcileJobTest extends TestCase {
 	public function testWakesEveryFiveMinutes(): void {
 		$job = $this->job($this->lists([]), $this->createMock(SyncRunner::class));
 
-		$this->assertSame(300, $job->getInterval());
+		// TimedJob::getInterval() is missing on older servers.
+		$this->assertSame(300, (fn () => $this->interval)->call($job));
 	}
 }

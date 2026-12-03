@@ -30,7 +30,8 @@
     "openapi": "generate-spec"
   },
   "require": {
-    "php": "^8.2"
+    "php": "^8.2",
+    "ext-mbstring": "*"
   },
   "require-dev": {
     "bamarni/composer-bin-plugin": "^1.8",

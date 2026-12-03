@@ -32,7 +32,9 @@ class ActivityMapper extends QBMapper {
 			->addOrderBy('id', 'DESC')
 			->setMaxResults($limit)
 			->setFirstResult($offset);
-		return $this->findEntities($qb);
+		/** @var list<Activity> $entities Older servers declare a plain array. */
+		$entities = $this->findEntities($qb);
+		return $entities;
 	}
 
 	public function deleteOlderThan(int $timestamp): void {

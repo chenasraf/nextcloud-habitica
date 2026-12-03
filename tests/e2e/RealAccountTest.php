@@ -48,8 +48,9 @@ class RealAccountTest extends TestCase {
 	public static function setUpBeforeClass(): void {
 		$userId = getenv('HABITICA_USER_ID');
 		$token = getenv('HABITICA_API_TOKEN');
+		// Runners that name the tests directory on the command line bypass the config's exclusion.
 		if (!is_string($userId) || $userId === '' || !is_string($token) || $token === '') {
-			throw new \RuntimeException('HABITICA_USER_ID and HABITICA_API_TOKEN must both be set; run it with `make test-e2e`.');
+			self::markTestSkipped('HABITICA_USER_ID and HABITICA_API_TOKEN must both be set; run it with `make test-e2e`.');
 		}
 		self::$credentials = new Credentials($userId, $token);
 		self::$habitica = Server::get(HabiticaClient::class);
@@ -89,6 +90,9 @@ class RealAccountTest extends TestCase {
 	}
 
 	public static function tearDownAfterClass(): void {
+		if (!isset(self::$ledger)) {
+			return;
+		}
 		$problems = self::$ledger->cleanUp(self::$habitica, self::$credentials);
 		self::assertSame([], $problems, 'cleanup');
 	}

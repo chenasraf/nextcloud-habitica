@@ -29,7 +29,9 @@ class LinkMapper extends QBMapper {
 			->from($this->getTableName())
 			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($uid)))
 			->orderBy('id');
-		return $this->findEntities($qb);
+		/** @var list<Link> $entities Older servers declare a plain array. */
+		$entities = $this->findEntities($qb);
+		return $entities;
 	}
 
 	public function findForTask(string $uid, int $calendarId, string $objectUri): ?Link {
@@ -54,7 +56,9 @@ class LinkMapper extends QBMapper {
 			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($uid)))
 			->andWhere($qb->expr()->eq('parent_id', $qb->createNamedParameter($habiticaId)))
 			->orderBy('id');
-		return $this->findEntities($qb);
+		/** @var list<Link> $entities Older servers declare a plain array. */
+		$entities = $this->findEntities($qb);
+		return $entities;
 	}
 
 	public function findForTodo(string $uid, string $habiticaId): ?Link {

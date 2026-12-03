@@ -48,11 +48,7 @@ class Application extends App implements IBootstrap {
 			&& class_exists(CalendarObjectMovedToTrashEvent::class)
 			&& class_exists(CalendarObjectRestoredEvent::class);
 		if ($ocpCalendarEvents) {
-			$context->registerEventListener(CalendarObjectCreatedEvent::class, TaskChangeListener::class);
-			$context->registerEventListener(CalendarObjectUpdatedEvent::class, TaskChangeListener::class);
-			$context->registerEventListener(CalendarObjectRestoredEvent::class, TaskChangeListener::class);
-			$context->registerEventListener(CalendarObjectDeletedEvent::class, TaskRemovedListener::class);
-			$context->registerEventListener(CalendarObjectMovedToTrashEvent::class, TaskRemovedListener::class);
+			$this->registerOcpCalendarListeners($context);
 		} else {
 			$context->registerEventListener(DavCalendarObjectCreatedEvent::class, TaskChangeListener::class);
 			$context->registerEventListener(DavCalendarObjectUpdatedEvent::class, TaskChangeListener::class);
@@ -60,6 +56,19 @@ class Application extends App implements IBootstrap {
 			$context->registerEventListener(DavCalendarObjectDeletedEvent::class, TaskRemovedListener::class);
 			$context->registerEventListener(DavCalendarObjectMovedToTrashEvent::class, TaskRemovedListener::class);
 		}
+	}
+
+	/**
+	 * Only called once register() has checked the classes exist; the stubs of older servers lack them.
+	 *
+	 * @psalm-suppress UndefinedClass, MixedArgument, InvalidArgument
+	 */
+	private function registerOcpCalendarListeners(IRegistrationContext $context): void {
+		$context->registerEventListener(CalendarObjectCreatedEvent::class, TaskChangeListener::class);
+		$context->registerEventListener(CalendarObjectUpdatedEvent::class, TaskChangeListener::class);
+		$context->registerEventListener(CalendarObjectRestoredEvent::class, TaskChangeListener::class);
+		$context->registerEventListener(CalendarObjectDeletedEvent::class, TaskRemovedListener::class);
+		$context->registerEventListener(CalendarObjectMovedToTrashEvent::class, TaskRemovedListener::class);
 	}
 
 	public function boot(IBootContext $context): void {

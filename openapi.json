@@ -3,7 +3,7 @@
     "info": {
         "title": "habitica",
         "version": "0.0.1",
-        "description": "Integrates Habitica into Nextcloud Tasks",
+        "description": "Sync your Nextcloud Tasks with Habitica To-Dos, both ways",
         "license": {
             "name": "agpl"
         }

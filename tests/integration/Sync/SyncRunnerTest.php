@@ -11,6 +11,7 @@ use OCA\Habitica\Db\SyncedList;
 use OCA\Habitica\Db\SyncedListMapper;
 use OCA\Habitica\Habitica\Credentials;
 use OCA\Habitica\Service\ActivityLog;
+use OCA\Habitica\Service\CharacterService;
 use OCA\Habitica\Service\CreatedTags;
 use OCA\Habitica\Service\CredentialStore;
 use OCA\Habitica\Service\UserPreferences;
@@ -133,7 +134,7 @@ class SyncRunnerTest extends TestCase {
 			Server::get(IConfig::class),
 			$time,
 			Server::get(ISecureRandom::class),
-			new PairSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), new UserPreferences(Server::get(IConfig::class)), $this->syncedLists, new CreatedTags(Server::get(IConfig::class)), $this->activityLog($time), new ChecklistSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), $time, Server::get(ISecureRandom::class)), $time),
+			new PairSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), new UserPreferences(Server::get(IConfig::class)), $this->syncedLists, new CreatedTags(Server::get(IConfig::class)), $this->activityLog($time), new ChecklistSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), $time, Server::get(ISecureRandom::class)), $time, Server::get(CharacterService::class)),
 			new UserPreferences(Server::get(IConfig::class)),
 			$this->activityLog($time),
 			$this->createMock(LoggerInterface::class),

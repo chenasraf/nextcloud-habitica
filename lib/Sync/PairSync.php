@@ -15,6 +15,7 @@ use OCA\Habitica\Habitica\Credentials;
 use OCA\Habitica\Habitica\HabiticaClient;
 use OCA\Habitica\Habitica\HabiticaException;
 use OCA\Habitica\Service\ActivityLog;
+use OCA\Habitica\Service\CharacterService;
 use OCA\Habitica\Service\CreatedTags;
 use OCA\Habitica\Service\UserPreferences;
 use OCA\Habitica\Tasks\NextcloudTask;
@@ -41,6 +42,7 @@ class PairSync {
 		private ActivityLog $activity,
 		private ChecklistSync $checklist,
 		private ITimeFactory $timeFactory,
+		private CharacterService $characters,
 	) {
 	}
 
@@ -256,6 +258,7 @@ class PairSync {
 			$before = $plan->merged->completed ? $this->stats($uid, $habitica, $credentials) : null;
 			$after = $habitica->scoreTodo($credentials, $todoId, $plan->merged->completed);
 			$this->stats[$uid] = $after;
+			$this->characters->forget($uid);
 			if ($plan->merged->completed) {
 				$result->completedInHabitica++;
 				$this->recordCompletion($uid, $plan->merged->title, $before, $after);

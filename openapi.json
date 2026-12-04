@@ -82,6 +82,84 @@
                     }
                 }
             },
+            "Character": {
+                "type": "object",
+                "required": [
+                    "name",
+                    "username",
+                    "level",
+                    "class",
+                    "hp",
+                    "max_hp",
+                    "exp",
+                    "to_next_level",
+                    "mp",
+                    "max_mp",
+                    "gold",
+                    "quest"
+                ],
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    },
+                    "username": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "level": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "class": {
+                        "type": "string",
+                        "nullable": true,
+                        "enum": [
+                            "warrior",
+                            "rogue",
+                            "wizard",
+                            "healer"
+                        ]
+                    },
+                    "hp": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "max_hp": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "exp": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "to_next_level": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "mp": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true
+                    },
+                    "max_mp": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true
+                    },
+                    "gold": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "quest": {
+                        "nullable": true,
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/Quest"
+                            }
+                        ]
+                    }
+                }
+            },
             "OCSMeta": {
                 "type": "object",
                 "required": [
@@ -144,6 +222,68 @@
                     },
                     "list": {
                         "type": "string"
+                    }
+                }
+            },
+            "Quest": {
+                "type": "object",
+                "required": [
+                    "name",
+                    "boss",
+                    "collect"
+                ],
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    },
+                    "boss": {
+                        "type": "object",
+                        "nullable": true,
+                        "required": [
+                            "name",
+                            "hp",
+                            "max_hp"
+                        ],
+                        "properties": {
+                            "name": {
+                                "type": "string"
+                            },
+                            "hp": {
+                                "type": "number",
+                                "format": "double"
+                            },
+                            "max_hp": {
+                                "type": "number",
+                                "format": "double"
+                            }
+                        }
+                    },
+                    "collect": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/QuestItem"
+                        }
+                    }
+                }
+            },
+            "QuestItem": {
+                "type": "object",
+                "required": [
+                    "name",
+                    "have",
+                    "need"
+                ],
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    },
+                    "have": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "need": {
+                        "type": "integer",
+                        "format": "int64"
                     }
                 }
             },
@@ -762,6 +902,123 @@
                                                         }
                                                     }
                                                 }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Current user is not logged in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/ocs/v2.php/apps/habitica/api/character": {
+            "get": {
+                "operationId": "character-show",
+                "summary": "Get the connected Habitica character: stats and the party's quest",
+                "tags": [
+                    "character"
+                ],
+                "security": [
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Character returned",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/Character"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "No Habitica account is connected, or Habitica rejected its credentials",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {}
                                             }
                                         }
                                     }

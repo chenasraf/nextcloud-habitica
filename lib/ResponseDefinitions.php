@@ -33,6 +33,33 @@ namespace OCA\Habitica;
  *   webhook: 'registered'|'failing'|'missing'|null,
  * }
  *
+ * @psalm-type HabiticaQuestItem = array{
+ *   name: string,
+ *   have: int,
+ *   need: int,
+ * }
+ *
+ * @psalm-type HabiticaQuest = array{
+ *   name: string,
+ *   boss: array{name: string, hp: float, max_hp: float}|null,
+ *   collect: list<HabiticaQuestItem>,
+ * }
+ *
+ * @psalm-type HabiticaCharacter = array{
+ *   name: string,
+ *   username: string|null,
+ *   level: int,
+ *   class: 'warrior'|'rogue'|'wizard'|'healer'|null,
+ *   hp: float,
+ *   max_hp: float,
+ *   exp: float,
+ *   to_next_level: float,
+ *   mp: float|null,
+ *   max_mp: float|null,
+ *   gold: float,
+ *   quest: HabiticaQuest|null,
+ * }
+ *
  * @psalm-type HabiticaActivity = array{
  *   id: int,
  *   type: string,

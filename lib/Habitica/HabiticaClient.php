@@ -32,6 +32,20 @@ class HabiticaClient {
 	/** Longest single wait, so a misreported reset time can't stall a request indefinitely. */
 	private const MAX_WAIT_SECONDS = 60;
 	private const RATE_LIMIT_KEY_PREFIX = 'rate-limit-reset-';
+	/**
+	 * The content route serves all of Habitica's game data, about 3 MB, and only takes a list of
+	 * sections to leave out. These are all of them but the quests, which brings it to about 230 KB;
+	 * a section Habitica adds later only makes the response bigger.
+	 */
+	private const CONTENT_WITHOUT_QUESTS = 'achievementReleaseDates,achievements,animalColorAchievements,'
+		. 'animalSetAchievements,appearances,armoire,audioThemes,backgrounds,backgroundsFlat,bundles,cardTypes,'
+		. 'categoryOptions,classes,dropEggs,dropHatchingPotions,eggs,events,faq,food,gear,gearTypes,gems,gemsPromo,'
+		. 'hatchingPotions,itemList,loginIncentives,mountInfo,mounts,mystery,officialPinnedItems,petInfo,'
+		. 'petSetCompleteAchievs,pets,potion,premiumHatchingPotions,premiumMounts,premiumPets,'
+		. 'questAchievementThresholds,questEggs,questMounts,questPets,questSeriesAchievements,questsByLevel,'
+		. 'repeatingEvents,special,specialMounts,specialPets,spells,stableAchievements,subscriptionBlocks,'
+		. 'tasksByCategory,timeTravelStable,userCanOwnQuestCategories,userDefaults,userDefaultsMobile,'
+		. 'wackyHatchingPotions,wackyPets';
 
 	private ICache $cache;
 	private bool $impatient = false;
@@ -94,6 +108,43 @@ class HabiticaClient {
 	 */
 	public function getStats(Credentials $credentials): array {
 		return Json::asArray(Json::asArray($this->request($credentials, 'GET', 'user?userFields=stats'))['stats'] ?? null);
+	}
+
+	/**
+	 * The whole account. Only this form carries the stats Habitica derives (maximum health and
+	 * mana, experience needed for the next level): it leaves them out once fields are picked.
+	 *
+	 * @return array<array-key, mixed>
+	 * @throws HabiticaException
+	 */
+	public function getFullUser(Credentials $credentials): array {
+		return Json::asArray($this->request($credentials, 'GET', 'user'));
+	}
+
+	/**
+	 * @return array<array-key, mixed>|null The account's party, or null when it is in none
+	 * @throws HabiticaException
+	 */
+	public function getParty(Credentials $credentials): ?array {
+		try {
+			return Json::asArray($this->request($credentials, 'GET', 'groups/party'));
+		} catch (HabiticaException $e) {
+			if ($e->getCode() === 404) {
+				return null;
+			}
+			throw $e;
+		}
+	}
+
+	/**
+	 * Habitica's quests in the given language, by quest key.
+	 *
+	 * @return array<array-key, mixed>
+	 * @throws HabiticaException
+	 */
+	public function listQuests(Credentials $credentials, string $language): array {
+		$path = 'content?language=' . rawurlencode($language) . '&filter=' . rawurlencode(self::CONTENT_WITHOUT_QUESTS);
+		return Json::asArray(Json::asArray($this->request($credentials, 'GET', $path))['quests'] ?? null);
 	}
 
 	/**

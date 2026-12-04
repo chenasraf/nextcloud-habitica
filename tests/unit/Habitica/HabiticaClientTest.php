@@ -255,4 +255,28 @@ class HabiticaClientTest extends TestCase {
 		$this->assertSame('hero', $this->client->getUsername($this->credentials));
 		$this->assertSame('Hero', $this->client->getUsername($this->credentials));
 	}
+
+	public function testNoPartyIsNull(): void {
+		$this->http->expects($this->once())->method('request')
+			->with('GET', HabiticaClient::BASE_URL . 'groups/party')
+			->willReturn($this->response(404, ['success' => false, 'message' => 'Group not found or you don\'t have access.']));
+
+		$this->assertNull($this->client->getParty($this->credentials));
+	}
+
+	public function testQuestsLeaveTheRestOfTheContentOut(): void {
+		$this->http->expects($this->once())->method('request')
+			->with('GET', $this->callback(function (string $url): bool {
+				$query = [];
+				parse_str((string)parse_url($url, PHP_URL_QUERY), $query);
+				$this->assertSame('he', $query['language'] ?? null);
+				$excluded = explode(',', (string)($query['filter'] ?? ''));
+				$this->assertContains('gear', $excluded);
+				$this->assertNotContains('quests', $excluded);
+				return str_starts_with($url, HabiticaClient::BASE_URL . 'content?');
+			}))
+			->willReturn($this->response(200, ['success' => true, 'data' => ['quests' => ['vice1' => ['text' => 'Vice']]]]));
+
+		$this->assertSame(['vice1' => ['text' => 'Vice']], $this->client->listQuests($this->credentials, 'he'));
+	}
 }

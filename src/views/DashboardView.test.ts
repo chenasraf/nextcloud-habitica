@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { nextcloudL10nMock } from '@/test-utils'
+import type { Character } from '@/components/CharacterPanel.vue'
 import DashboardView, { type SyncResult, type SyncStatus } from './DashboardView.vue'
 
 vi.mock('@nextcloud/l10n', () => nextcloudL10nMock)
@@ -39,10 +40,34 @@ function result(overrides: Partial<SyncResult> = {}): SyncResult {
   }
 }
 
+const character: Character = {
+  name: 'Kumo',
+  username: 'kumo',
+  level: 75,
+  class: 'wizard',
+  hp: 50,
+  max_hp: 50,
+  exp: 328,
+  to_next_level: 2300,
+  mp: 366,
+  max_mp: 366,
+  gold: 7145,
+  quest: null,
+}
+
+async function respond(url: string, status: SyncStatus) {
+  switch (url) {
+    case '/activity':
+      return { data: { items: [], more: false } }
+    case '/character':
+      return { data: character }
+    default:
+      return { data: status }
+  }
+}
+
 async function mountWith(status: SyncStatus) {
-  ocs.get.mockImplementation(async (url: string) =>
-    url === '/activity' ? { data: { items: [], more: false } } : { data: status },
-  )
+  ocs.get.mockImplementation((url: string) => respond(url, status))
   const wrapper = mount(DashboardView)
   await flushPromises()
   return wrapper
@@ -61,6 +86,29 @@ describe('DashboardView', () => {
     expect(wrapper.html()).toContain('/index.php/settings/user/habitica')
   })
 
+  it('shows the Habitica character next to the sync status', async () => {
+    const wrapper = await mountWith(connected)
+
+    expect(wrapper.text()).toContain('Kumo')
+    expect(wrapper.text()).toContain('Level 75 Mage')
+  })
+
+  it('does not ask for the character when no account is connected', async () => {
+    await mountWith({ ...connected, connected: false, username: null })
+
+    expect(ocs.get).not.toHaveBeenCalledWith('/character')
+  })
+
+  it('reloads the character after syncing', async () => {
+    const wrapper = await mountWith(connected)
+    ocs.post.mockResolvedValue({ data: { result: result(), status: connected } })
+
+    await (wrapper.vm as unknown as { syncNow: () => Promise<void> }).syncNow()
+    await flushPromises()
+
+    expect(ocs.get.mock.calls.filter(([url]) => url === '/character')).toHaveLength(2)
+  })
+
   it('shows who is connected and how many lists sync', async () => {
     const wrapper = await mountWith(connected)
 
@@ -73,9 +121,7 @@ describe('DashboardView', () => {
     ocs.get.mockImplementation(async (url: string) =>
       url === '/first-sync'
         ? { data: { lists: ['Work'], matched: [], to_habitica: [], to_nextcloud: [] } }
-        : url === '/activity'
-          ? { data: { items: [], more: false } }
-          : { data: { ...connected, synced_lists: 3, pending_lists: 1 } },
+        : respond(url, { ...connected, synced_lists: 3, pending_lists: 1 }),
     )
     const wrapper = mount(DashboardView)
     await flushPromises()

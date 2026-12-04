@@ -15,58 +15,62 @@
       </template>
     </NcEmptyContent>
 
-    <section v-else class="status">
-      <h2>{{ strings.title }}</h2>
-      <p>{{ connectedAs }}</p>
-      <p class="muted">
-        {{ listsLine }}
-        <a :href="settingsUrl">{{ strings.changeLists }}</a>
-      </p>
-      <p class="muted">
-        <template v-if="status.last_sync_at">
-          {{ strings.lastSync }}
-          <NcDateTime :timestamp="status.last_sync_at * 1000" />
-        </template>
-        <template v-else>{{ strings.neverSynced }}</template>
-      </p>
-      <p class="muted">{{ webhookLine }}</p>
+    <template v-else>
+      <CharacterPanel ref="character" />
 
-      <NcButton
-        variant="primary"
-        class="mt-16"
-        :disabled="syncing || activeLists === 0"
-        @click="syncNow"
-      >
-        <template #icon>
-          <NcLoadingIcon v-if="syncing" :size="20" />
-          <SyncIcon v-else :size="20" />
-        </template>
-        {{ syncing ? strings.syncing : strings.syncNow }}
-      </NcButton>
+      <section class="status">
+        <h2>{{ strings.title }}</h2>
+        <p>{{ connectedAs }}</p>
+        <p class="muted">
+          {{ listsLine }}
+          <a :href="settingsUrl">{{ strings.changeLists }}</a>
+        </p>
+        <p class="muted">
+          <template v-if="status.last_sync_at">
+            {{ strings.lastSync }}
+            <NcDateTime :timestamp="status.last_sync_at * 1000" />
+          </template>
+          <template v-else>{{ strings.neverSynced }}</template>
+        </p>
+        <p class="muted">{{ webhookLine }}</p>
 
-      <NcNoteCard v-if="lastError && !message" type="warning" class="mt-16">
-        <p>{{ lastError }}</p>
-      </NcNoteCard>
+        <NcButton
+          variant="primary"
+          class="mt-16"
+          :disabled="syncing || activeLists === 0"
+          @click="syncNow"
+        >
+          <template #icon>
+            <NcLoadingIcon v-if="syncing" :size="20" />
+            <SyncIcon v-else :size="20" />
+          </template>
+          {{ syncing ? strings.syncing : strings.syncNow }}
+        </NcButton>
 
-      <NcNoteCard v-if="message" :type="messageType" class="mt-16">
-        <p>{{ message }}</p>
-        <ul v-if="errors.length" class="errors">
-          <li v-for="error in errors" :key="error">{{ error }}</li>
-        </ul>
-      </NcNoteCard>
+        <NcNoteCard v-if="lastError && !message" type="warning" class="mt-16">
+          <p>{{ lastError }}</p>
+        </NcNoteCard>
 
-      <SyncPreview
-        v-if="status.pending_lists > 0 && !previewDismissed"
-        @synced="onFirstSync"
-        @dismiss="previewDismissed = true"
-      />
-      <p v-else-if="status.pending_lists > 0" class="muted mt-16">
-        {{ pendingLine }}
-        <a href="#" @click.prevent="previewDismissed = false">{{ strings.review }}</a>
-      </p>
+        <NcNoteCard v-if="message" :type="messageType" class="mt-16">
+          <p>{{ message }}</p>
+          <ul v-if="errors.length" class="errors">
+            <li v-for="error in errors" :key="error">{{ error }}</li>
+          </ul>
+        </NcNoteCard>
 
-      <ActivityFeed ref="activity" />
-    </section>
+        <SyncPreview
+          v-if="status.pending_lists > 0 && !previewDismissed"
+          @synced="onFirstSync"
+          @dismiss="previewDismissed = true"
+        />
+        <p v-else-if="status.pending_lists > 0" class="muted mt-16">
+          {{ pendingLine }}
+          <a href="#" @click.prevent="previewDismissed = false">{{ strings.review }}</a>
+        </p>
+
+        <ActivityFeed ref="activity" />
+      </section>
+    </template>
   </div>
 </template>
 
@@ -84,6 +88,7 @@ import SyncIcon from '@icons/Sync.vue'
 
 import { ocs } from '@/axios'
 import ActivityFeed from '@/components/ActivityFeed.vue'
+import CharacterPanel from '@/components/CharacterPanel.vue'
 import SyncPreview from '@/components/SyncPreview.vue'
 
 export interface SyncStatus {
@@ -125,6 +130,7 @@ export default defineComponent({
   name: 'DashboardView',
   components: {
     ActivityFeed,
+    CharacterPanel,
     NcButton,
     NcDateTime,
     NcEmptyContent,
@@ -268,17 +274,19 @@ export default defineComponent({
         this.messageType = 'error'
       } finally {
         this.syncing = false
-        this.reloadActivity()
+        this.reloadAfterSync()
       }
     },
     onFirstSync(data: { result: SyncResult; status: SyncStatus }) {
       this.status = data.status
       this.errors = []
       this.describe(data.result)
-      this.reloadActivity()
+      this.reloadAfterSync()
     },
-    reloadActivity() {
+    // A sync can complete tasks, which changes the character's experience and gold.
+    reloadAfterSync() {
       ;(this.$refs.activity as InstanceType<typeof ActivityFeed> | undefined)?.reload()
+      ;(this.$refs.character as InstanceType<typeof CharacterPanel> | undefined)?.reload()
     },
     describe(result: SyncResult) {
       if (!result.ran) {
@@ -398,8 +406,15 @@ export default defineComponent({
 
 <style scoped lang="scss">
 .dashboard {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 880px;
+  margin-inline: auto;
   padding: 24px;
-  max-width: 720px;
+}
+
+.status {
+  margin-top: 32px;
 }
 
 .status h2 {

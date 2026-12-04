@@ -4,6 +4,24 @@
     <template v-else>
       <NcCheckboxRadioSwitch
         type="switch"
+        :model-value="preferences.dailies || reviewingDailies"
+        :disabled="saving"
+        @update:model-value="toggleDailies($event)"
+      >
+        {{ strings.dailies }}
+      </NcCheckboxRadioSwitch>
+      <p class="muted help">{{ strings.dailiesHelp }}</p>
+      <DailiesReview
+        v-if="reviewingDailies"
+        @enabled="onDailiesEnabled"
+        @dismiss="reviewingDailies = false"
+      />
+      <NcNoteCard v-if="dailiesMessage" type="success" class="help">
+        <p>{{ dailiesMessage }}</p>
+      </NcNoteCard>
+
+      <NcCheckboxRadioSwitch
+        type="switch"
         :model-value="preferences.due_time_reminder"
         :disabled="saving"
         @update:model-value="save({ due_time_reminder: $event })"
@@ -74,13 +92,16 @@ import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwit
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
-import { t } from '@nextcloud/l10n'
+import { n, t } from '@nextcloud/l10n'
 
 import { ocs } from '@/axios'
+import DailiesReview from '@/components/DailiesReview.vue'
 
 export type Difficulty = 'trivial' | 'easy' | 'medium' | 'hard'
 
 export interface Preferences {
+  /** Whether Habitica Dailies sync with repeating tasks */
+  dailies: boolean
   due_time_reminder: boolean
   /** Habitica difficulty for each Nextcloud priority, indexed 0 (none) to 9 */
   from_priority: Difficulty[]
@@ -97,19 +118,28 @@ const DIFFICULTIES: Difficulty[] = ['trivial', 'easy', 'medium', 'hard']
 
 export default defineComponent({
   name: 'SyncPreferences',
-  components: { NcCheckboxRadioSwitch, NcLoadingIcon, NcNoteCard, NcSelect },
+  components: { DailiesReview, NcCheckboxRadioSwitch, NcLoadingIcon, NcNoteCard, NcSelect },
   data() {
     return {
       loading: true,
       saving: false,
+      reviewingDailies: false,
+      dailiesMessage: '',
       error: '',
       difficulties: DIFFICULTIES,
       preferences: {
+        dailies: false,
         due_time_reminder: false,
         from_priority: [],
         to_priority: { trivial: 0, easy: 9, medium: 5, hard: 1 },
       } as Preferences,
       strings: {
+        dailies: t('habitica', 'Sync Dailies with repeating tasks'),
+        dailiesHelp: t(
+          'habitica',
+          'Your Habitica Dailies appear in your task lists as repeating tasks, placed the same way as To-Dos. You can review what will change before anything does.',
+        ),
+        dailiesOffErr: t('habitica', 'Could not stop syncing Dailies.'),
         dueTimeReminder: t('habitica', 'Remind me in Habitica at the due time'),
         dueTimeReminderHelp: t(
           'habitica',
@@ -184,6 +214,38 @@ export default defineComponent({
       }
       this.save({ to_priority: { ...this.preferences.to_priority, [difficulty]: option.id } })
     },
+    async toggleDailies(on: boolean) {
+      this.dailiesMessage = ''
+      if (on) {
+        this.reviewingDailies = true
+        return
+      }
+      if (this.reviewingDailies) {
+        this.reviewingDailies = false
+        return
+      }
+      try {
+        this.saving = true
+        this.error = ''
+        await ocs.delete('/dailies')
+        this.preferences = { ...this.preferences, dailies: false }
+      } catch (e) {
+        console.error('Failed to turn off Dailies sync', e)
+        this.error = this.strings.dailiesOffErr
+      } finally {
+        this.saving = false
+      }
+    },
+    onDailiesEnabled(data: { result: { linked: number; created_in_nextcloud: number } }) {
+      this.reviewingDailies = false
+      this.preferences = { ...this.preferences, dailies: true }
+      this.dailiesMessage = n(
+        'habitica',
+        'Dailies now sync. %n repeating task was added or linked.',
+        'Dailies now sync. %n repeating tasks were added or linked.',
+        data.result.linked + data.result.created_in_nextcloud,
+      )
+    },
     async load() {
       try {
         const resp = await ocs.get('/preferences')
@@ -220,6 +282,7 @@ export default defineComponent({
 
 .help {
   margin-inline-start: 44px;
+  margin-bottom: 16px;
 }
 
 h3 {

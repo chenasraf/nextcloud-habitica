@@ -53,6 +53,7 @@ class SyncRunner {
 		private UserPreferences $preferences,
 		private ActivityLog $activity,
 		private LoggerInterface $logger,
+		private DailySync $dailies,
 	) {
 	}
 
@@ -219,11 +220,42 @@ class SyncRunner {
 			}
 		}
 
+		// Dailies go first so a Recurring Task they link is not given a To-Do of its own.
+		if ($this->preferences->dailies($uid)) {
+			try {
+				$this->dailies->pass($uid, $this->habitica, $credentials, $state, $tasks, $result);
+			} catch (InvalidCredentialsException $e) {
+				throw $e;
+			} catch (\Exception $e) {
+				$this->logger->warning('Could not sync Habitica Dailies', ['uid' => $uid, 'exception' => $e]);
+				$result->fail('Dailies: ' . $e->getMessage());
+			}
+		}
 		$this->pushNewTasks($uid, $credentials, $state, $tasks, $subtasks, $result);
 		$this->pullTodos($uid, $credentials, $state, $result);
 		$this->mergeLinked($uid, $credentials, $state, $tasks, $subtasks, $result);
 
 		return $result;
+	}
+
+	/**
+	 * What turning on Dailies sync would do now.
+	 *
+	 * @throws NotConnectedException
+	 * @throws HabiticaException
+	 */
+	public function previewDailies(string $uid): DailyPlan {
+		$credentials = $this->credentials->get($uid) ?? throw new NotConnectedException();
+		$lists = $this->syncedLists->findForUser($uid);
+		$state = new SyncState($lists, [], $this->links->findForUser($uid));
+		$tz = $this->preferences->timezone($uid);
+		$tasks = [];
+		foreach ($lists as $list) {
+			if ($state->isActive($list)) {
+				array_push($tasks, ...$this->taskLists->tasks($list->getCalendarId(), $tz, $this->preferences->difficultyMap($uid)));
+			}
+		}
+		return $this->dailies->plan($this->habitica, $credentials, $state, $tasks);
 	}
 
 	/**

@@ -16,6 +16,7 @@ use OCA\Habitica\Service\CreatedTags;
 use OCA\Habitica\Service\CredentialStore;
 use OCA\Habitica\Service\UserPreferences;
 use OCA\Habitica\Sync\ChecklistSync;
+use OCA\Habitica\Sync\DailySync;
 use OCA\Habitica\Sync\PairSync;
 use OCA\Habitica\Sync\SyncRunner;
 use OCA\Habitica\Sync\TaskMapper;
@@ -39,6 +40,8 @@ require_once __DIR__ . '/FakeHabiticaClient.php';
 #[Group('DB')]
 class SyncRunnerTest extends TestCase {
 	private const UID = 'habitica-test-runner';
+	/** Friday 2027-01-15 08:00 UTC */
+	private const NOW = 1_800_000_000;
 
 	private CalDavBackend $backend;
 	private SyncedListMapper $syncedLists;
@@ -104,6 +107,7 @@ class SyncRunnerTest extends TestCase {
 		Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'last_sync_error');
 		Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'due_time_reminder');
 		Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'created_tags');
+		Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'dailies');
 		Server::get(IConfig::class)->setUserValue(self::UID, 'core', 'timezone', 'Asia/Jerusalem');
 	}
 
@@ -123,7 +127,8 @@ class SyncRunnerTest extends TestCase {
 		$credentials = $this->createMock(CredentialStore::class);
 		$credentials->method('get')->willReturn(new Credentials('habitica-id', 'secret'));
 		$time = $this->createMock(ITimeFactory::class);
-		$time->method('getTime')->willReturn(1_800_000_000);
+		$time->method('getTime')->willReturn(self::NOW);
+		$pairs = new PairSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), new UserPreferences(Server::get(IConfig::class)), $this->syncedLists, new CreatedTags(Server::get(IConfig::class)), $this->activityLog($time), new ChecklistSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), $time, Server::get(ISecureRandom::class)), $time, Server::get(CharacterService::class));
 		return new SyncRunner(
 			$credentials,
 			$this->syncedLists,
@@ -134,10 +139,11 @@ class SyncRunnerTest extends TestCase {
 			Server::get(IConfig::class),
 			$time,
 			Server::get(ISecureRandom::class),
-			new PairSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), new UserPreferences(Server::get(IConfig::class)), $this->syncedLists, new CreatedTags(Server::get(IConfig::class)), $this->activityLog($time), new ChecklistSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), $time, Server::get(ISecureRandom::class)), $time, Server::get(CharacterService::class)),
+			$pairs,
 			new UserPreferences(Server::get(IConfig::class)),
 			$this->activityLog($time),
 			$this->createMock(LoggerInterface::class),
+			new DailySync($pairs, new TaskListStore(Server::get(ContainerInterface::class)), new UserPreferences(Server::get(IConfig::class)), $this->activityLog($time), $time, Server::get(ISecureRandom::class), $this->createMock(LoggerInterface::class)),
 		);
 	}
 
@@ -907,5 +913,133 @@ class SyncRunnerTest extends TestCase {
 
 		$this->assertFalse($result->ran);
 		$this->assertSame([], $this->habitica->todos);
+	}
+
+	/**
+	 * @param array<string, mixed> $overrides
+	 */
+	private function addDaily(string $id, string $text, array $overrides = []): void {
+		$this->habitica->dailies[$id] = array_merge([
+			'id' => $id,
+			'type' => 'daily',
+			'text' => $text,
+			'notes' => '',
+			'tags' => [],
+			'priority' => 1,
+			'frequency' => 'weekly',
+			'everyX' => 1,
+			// Monday 2026-09-21, 23:00 in UTC+2
+			'startDate' => '2026-09-21T21:00:00.000Z',
+			'repeat' => ['m' => false, 't' => false, 'w' => false, 'th' => true, 'f' => false, 's' => false, 'su' => false],
+			'daysOfMonth' => [],
+			'weeksOfMonth' => [],
+			'completed' => false,
+			'createdAt' => '2026-09-22T10:00:00.000Z',
+		], $overrides);
+	}
+
+	private function turnOnDailies(): void {
+		Server::get(IConfig::class)->setUserValue(self::UID, 'habitica', 'dailies', '1');
+	}
+
+	/**
+	 * @return list<string> The raw VTODO of each task in the synced list
+	 */
+	private function taskObjects(): array {
+		$objects = [];
+		foreach ($this->backend->getCalendarObjects($this->calendarId) as $object) {
+			$objects[] = (string)($this->backend->getCalendarObject($this->calendarId, $object['uri'])['calendardata'] ?? '');
+		}
+		return $objects;
+	}
+
+	public function testDailiesStayInHabiticaUntilTurnedOn(): void {
+		$this->addDaily('d1', 'Therapy');
+
+		$this->runner()->run(self::UID);
+
+		$this->assertSame([], $this->taskObjects());
+		$this->assertSame([], $this->links->findForUser(self::UID));
+	}
+
+	public function testDailiesBecomeRecurringTasksDueOnTheirNextDay(): void {
+		$this->turnOnDailies();
+		$this->addDaily('d1', 'Therapy');
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(1, $result->createdInNextcloud);
+		$objects = $this->taskObjects();
+		$this->assertCount(1, $objects);
+		// Friday 2027-01-15; Therapy is due on Thursdays, with weeks counted from a Monday start.
+		$this->assertStringContainsString("RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=TH;WKST=MO\r\n", $objects[0]);
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270121\r\n", $objects[0]);
+		$this->assertStringContainsString("DTSTART;VALUE=DATE:20270121\r\n", $objects[0]);
+		$this->assertSame(['Therapy'], $this->taskTitles($this->calendarId));
+		$links = $this->links->findForUser(self::UID);
+		$this->assertCount(1, $links);
+		$this->assertTrue($links[0]->isDaily());
+		$this->assertSame('d1', $links[0]->getHabiticaId());
+		$this->assertSame(['added_from_habitica: Therapy'], $this->activity());
+		$this->assertSame([], $this->habitica->todos);
+	}
+
+	public function testTheToDoSyncLeavesDailiesAndTheirTasksAlone(): void {
+		$this->turnOnDailies();
+		$this->addDaily('d1', 'Therapy');
+		$this->runner()->run(self::UID);
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(0, $result->createdInNextcloud + $result->createdInHabitica + $result->deletedInNextcloud + $result->unlinked);
+		$this->assertCount(1, $this->taskObjects());
+		$this->assertCount(1, $this->links->findForUser(self::UID));
+		$this->assertSame([], $this->habitica->todos);
+	}
+
+	public function testADailyDoneTodayComesDueNextTime(): void {
+		$this->turnOnDailies();
+		$this->addDaily('d1', 'Stretch', ['frequency' => 'daily', 'completed' => true]);
+
+		$this->runner()->run(self::UID);
+
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270116\r\n", $this->taskObjects()[0]);
+	}
+
+	public function testASameTitledRecurringTaskIsLinkedNotDuplicated(): void {
+		$this->turnOnDailies();
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Therapy\r\nDTSTART;VALUE=DATE:20270121\r\nDUE;VALUE=DATE:20270121\r\nRRULE:FREQ=WEEKLY;BYDAY=TH");
+		$this->addDaily('d1', 'Therapy');
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(1, $result->linked);
+		$this->assertSame(0, $result->createdInNextcloud);
+		$this->assertCount(1, $this->taskObjects());
+		$link = $this->links->findForUser(self::UID)[0];
+		$this->assertTrue($link->isDaily());
+		$this->assertSame('mine.ics', $link->getObjectUri());
+		$this->assertSame([], $this->habitica->todos);
+	}
+
+	public function testADailyNeverDueGetsNoTask(): void {
+		$this->turnOnDailies();
+		$this->addDaily('d1', 'Paused', ['repeat' => ['m' => false]]);
+
+		$this->runner()->run(self::UID);
+
+		$this->assertSame([], $this->taskObjects());
+	}
+
+	public function testPreviewShowsWhatTurningDailiesOnWouldDo(): void {
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Therapy\r\nDTSTART;VALUE=DATE:20270121\r\nRRULE:FREQ=WEEKLY;BYDAY=TH");
+		$this->addDaily('d1', 'Therapy');
+		$this->addDaily('d2', 'Stretch', ['frequency' => 'daily']);
+
+		$plan = $this->runner()->previewDailies(self::UID);
+
+		$this->assertSame(['Therapy'], array_map(fn (array $m) => $m['task']->fields->title, $plan->matches));
+		$this->assertSame(['Stretch'], array_map(fn (array $i) => $i['daily']['text'], $plan->toNextcloud));
+		$this->assertSame([], $this->links->findForUser(self::UID));
 	}
 }

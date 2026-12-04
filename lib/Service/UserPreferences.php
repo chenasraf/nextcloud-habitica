@@ -18,6 +18,7 @@ use OCP\IConfig;
 class UserPreferences {
 	private const KEY_DUE_TIME_REMINDER = 'due_time_reminder';
 	private const KEY_DIFFICULTY_MAP = 'difficulty_map';
+	private const KEY_DAILIES = 'dailies';
 
 	public function __construct(
 		private IConfig $config,
@@ -50,6 +51,17 @@ class UserPreferences {
 
 	public function setDueTimeReminder(string $uid, bool $enabled): void {
 		$this->config->setUserValue($uid, Application::APP_ID, self::KEY_DUE_TIME_REMINDER, $enabled ? '1' : '0');
+	}
+
+	/**
+	 * Whether Dailies sync with Recurring Tasks. Off until the user turns it on and confirms the review.
+	 */
+	public function dailies(string $uid): bool {
+		return $this->config->getUserValue($uid, Application::APP_ID, self::KEY_DAILIES) === '1';
+	}
+
+	public function setDailies(string $uid, bool $enabled): void {
+		$this->config->setUserValue($uid, Application::APP_ID, self::KEY_DAILIES, $enabled ? '1' : '0');
 	}
 
 	public function difficultyMap(string $uid): DifficultyMap {

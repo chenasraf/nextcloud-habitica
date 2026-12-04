@@ -6,10 +6,11 @@ import SyncPreferences, { type Preferences } from './SyncPreferences.vue'
 
 vi.mock('@nextcloud/l10n', () => nextcloudL10nMock)
 
-const ocs = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }))
+const ocs = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn(), delete: vi.fn() }))
 vi.mock('@/axios', () => ({ ocs }))
 
 const defaults: Preferences = {
+  dailies: false,
   due_time_reminder: false,
   from_priority: [
     'trivial',
@@ -97,5 +98,90 @@ describe('SyncPreferences', () => {
     await (wrapper.vm as unknown as Vm).save({ due_time_reminder: true })
 
     expect(wrapper.text()).toContain('Could not save your preferences.')
+  })
+
+  describe('Dailies', () => {
+    type DailiesVm = { toggleDailies: (on: boolean) => Promise<void> }
+    const preview = {
+      matched: [{ title: 'Meditate', list: 'Home' }],
+      to_nextcloud: [{ title: 'Stretch', list: 'Home' }],
+      never_due: [],
+    }
+
+    async function mountDailies(dailies: boolean) {
+      ocs.get.mockImplementation(async (url: string) =>
+        url === '/dailies/preview' ? { data: preview } : { data: { ...defaults, dailies } },
+      )
+      const wrapper = mount(SyncPreferences)
+      await flushPromises()
+      return wrapper
+    }
+
+    it('reviews before turning Dailies on, and changes nothing until confirmed', async () => {
+      const wrapper = await mountDailies(false)
+
+      await (wrapper.vm as unknown as DailiesVm).toggleDailies(true)
+      await flushPromises()
+
+      expect(wrapper.text()).toContain('Review before syncing Dailies')
+      expect(ocs.post).not.toHaveBeenCalled()
+      expect(ocs.delete).not.toHaveBeenCalled()
+    })
+
+    it('turns Dailies on once the review is confirmed', async () => {
+      ocs.post.mockResolvedValue({ data: { result: { linked: 1, created_in_nextcloud: 1 } } })
+      const wrapper = await mountDailies(false)
+      await (wrapper.vm as unknown as DailiesVm).toggleDailies(true)
+      await flushPromises()
+
+      await wrapper
+        .findAll('button')
+        .find((b) => b.text() === 'Sync Dailies')!
+        .trigger('click')
+      await flushPromises()
+
+      expect(ocs.post).toHaveBeenCalledWith('/dailies')
+      expect(wrapper.text()).not.toContain('Review before syncing Dailies')
+      expect(wrapper.text()).toContain('Dailies now sync. 2 repeating tasks were added or linked.')
+      expect((wrapper.vm as unknown as Vm).preferences.dailies).toBe(true)
+    })
+
+    it('cancelling the review leaves Dailies off', async () => {
+      const wrapper = await mountDailies(false)
+      await (wrapper.vm as unknown as DailiesVm).toggleDailies(true)
+      await flushPromises()
+
+      await wrapper
+        .findAll('button')
+        .find((b) => b.text() === 'Cancel')!
+        .trigger('click')
+      await flushPromises()
+
+      expect(wrapper.text()).not.toContain('Review before syncing Dailies')
+      expect((wrapper.vm as unknown as Vm).preferences.dailies).toBe(false)
+    })
+
+    it('switching off during the review just closes it', async () => {
+      const wrapper = await mountDailies(false)
+      await (wrapper.vm as unknown as DailiesVm).toggleDailies(true)
+      await flushPromises()
+
+      await (wrapper.vm as unknown as DailiesVm).toggleDailies(false)
+      await flushPromises()
+
+      expect(wrapper.text()).not.toContain('Review before syncing Dailies')
+      expect(ocs.delete).not.toHaveBeenCalled()
+    })
+
+    it('turns Dailies off right away', async () => {
+      ocs.delete.mockResolvedValue({ data: { dailies: false } })
+      const wrapper = await mountDailies(true)
+
+      await (wrapper.vm as unknown as DailiesVm).toggleDailies(false)
+      await flushPromises()
+
+      expect(ocs.delete).toHaveBeenCalledWith('/dailies')
+      expect((wrapper.vm as unknown as Vm).preferences.dailies).toBe(false)
+    })
   })
 })

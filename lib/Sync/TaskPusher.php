@@ -85,6 +85,10 @@ class TaskPusher {
 			$data = $removed ? null : $this->taskLists->taskData($calendarId, $objectUri);
 			$task = $data !== null ? TaskMapper::fromVTodo($calendarId, $objectUri, $data, time(), $tz, $difficulty) : null;
 			$link = $this->links->findForTask($uid, $calendarId, $objectUri);
+			// Changes to a Recurring Task reach its Daily through the full sync.
+			if ($link?->isDaily() === true) {
+				return;
+			}
 
 			if ($link?->isChecklistItem() === true || ($link === null && $task?->isSubtask() === true)) {
 				$this->pushParent($habitica, $credentials, $uid, $link, $task, $listTasks, $subtasks, $result);
@@ -160,7 +164,7 @@ class TaskPusher {
 				}
 			}
 		}
-		if ($root === null || $rootLink === null || $rootLink->isChecklistItem()) {
+		if ($root === null || $rootLink === null || $rootLink->isChecklistItem() || $rootLink->isDaily()) {
 			return;
 		}
 

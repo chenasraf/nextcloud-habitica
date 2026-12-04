@@ -23,6 +23,8 @@ final readonly class NextcloudTask {
 		public ?string $parentUid,
 		public int $lastModified,
 		public ?string $dueTime = null,
+		/** Whether the task repeats (has a repeat rule): the Nextcloud side of a Daily */
+		public bool $recurring = false,
 	) {
 	}
 
@@ -31,7 +33,7 @@ final readonly class NextcloudTask {
 	}
 
 	public function withFields(TaskFields $fields): self {
-		return new self($this->calendarId, $this->objectUri, $this->uid, $fields, $this->completed, $this->cancelled, $this->parentUid, $this->lastModified, $this->dueTime);
+		return new self($this->calendarId, $this->objectUri, $this->uid, $fields, $this->completed, $this->cancelled, $this->parentUid, $this->lastModified, $this->dueTime, $this->recurring);
 	}
 
 	public function isSubtask(): bool {

@@ -1,0 +1,143 @@
+<?php
+
+declare(strict_types=1);
+
+namespace OCA\Habitica\Tests\Unit\Sync;
+
+use OCA\Habitica\Db\SyncedList;
+use OCA\Habitica\Sync\DailyPlan;
+use OCA\Habitica\Sync\DailyPlanner;
+use OCA\Habitica\Sync\TaskFields;
+use OCA\Habitica\Sync\TaskMapper;
+use OCA\Habitica\Tasks\NextcloudTask;
+use PHPUnit\Framework\TestCase;
+
+class DailyPlannerTest extends TestCase {
+	private static function list(int $calendarId, string $tagId, bool $default = false, bool $active = true): SyncedList {
+		$list = new SyncedList();
+		$list->setCalendarId($calendarId);
+		$list->setListTagId($tagId);
+		$list->setIsDefault($default);
+		$list->setFirstSyncedAt($active ? 1 : null);
+		return $list;
+	}
+
+	private static function task(int $calendarId, string $title, bool $recurring = true, int $modified = 0, bool $completed = false, ?string $parent = null): NextcloudTask {
+		return new NextcloudTask($calendarId, strtolower(str_replace(' ', '-', $title)) . "-$modified.ics", "uid-$title-$modified", new TaskFields($title), $completed, false, $parent, $modified, null, $recurring);
+	}
+
+	/**
+	 * @param array<string, mixed> $overrides
+	 * @return array<string, mixed>
+	 */
+	private static function daily(string $id, string $text, array $overrides = []): array {
+		return array_merge([
+			'id' => $id,
+			'type' => 'daily',
+			'text' => $text,
+			'tags' => [],
+			'frequency' => 'daily',
+			'everyX' => 1,
+			'startDate' => '2026-09-30T22:00:00.000Z',
+			'repeat' => [],
+			'createdAt' => '2026-01-01T00:00:00.000Z',
+		], $overrides);
+	}
+
+	/**
+	 * @param list<array<string, mixed>> $dailies
+	 */
+	private static function plan(array $lists, array $tasks, array $dailies): DailyPlan {
+		$byId = [];
+		foreach ($dailies as $daily) {
+			$byId[$daily['id']] = $daily;
+		}
+		return DailyPlanner::plan($lists, $tasks, $byId, -120);
+	}
+
+	/**
+	 * @return array{matched: list<string>, toNextcloud: list<string>, neverDue: list<string>}
+	 */
+	private static function summary(DailyPlan $plan): array {
+		return [
+			'matched' => array_map(fn (array $m) => $m['task']->fields->title . '=' . $m['dailyId'], $plan->matches),
+			'toNextcloud' => array_map(fn (array $i) => $i['daily']['text'] . '@' . $i['list']->getCalendarId(), $plan->toNextcloud),
+			'neverDue' => array_map(fn (array $d) => (string)$d['text'], $plan->neverDue),
+		];
+	}
+
+	public function testLinksSameTitledRecurringTasksAndCreatesTheRest(): void {
+		$plan = self::plan([self::list(1, 'tag-1', default: true)], [
+			self::task(1, 'Meditate'),
+		], [
+			self::daily('d1', 'Meditate'),
+			self::daily('d2', 'Stretch'),
+		]);
+
+		$this->assertSame(['matched' => ['Meditate=d1'], 'toNextcloud' => ['Stretch@1'], 'neverDue' => []], self::summary($plan));
+	}
+
+	public function testOnlyOpenTopLevelRecurringTasksAreMatched(): void {
+		$plan = self::plan([self::list(1, 'tag-1', default: true)], [
+			self::task(1, 'Meditate', recurring: false),
+			self::task(1, 'Stretch', completed: true),
+			self::task(1, 'Walk', parent: 'uid-parent'),
+		], [
+			self::daily('d1', 'Meditate'),
+			self::daily('d2', 'Stretch'),
+			self::daily('d3', 'Walk'),
+		]);
+
+		$this->assertSame([], $plan->matches);
+		$this->assertCount(3, $plan->toNextcloud);
+	}
+
+	public function testPlacesDailiesByListTagOrInTheDefaultList(): void {
+		$plan = self::plan([self::list(1, 'tag-1', default: true), self::list(2, 'tag-2')], [], [
+			self::daily('d1', 'Meditate', ['tags' => ['tag-2', 'other']]),
+			self::daily('d2', 'Stretch'),
+		]);
+
+		$this->assertSame(['Meditate@2', 'Stretch@1'], self::summary($plan)['toNextcloud']);
+	}
+
+	public function testWaitsForAListStillAwaitingItsFirstSync(): void {
+		$plan = self::plan([self::list(1, 'tag-1', default: true), self::list(2, 'tag-2', active: false)], [
+			self::task(2, 'Stretch'),
+		], [
+			self::daily('d1', 'Meditate', ['tags' => ['tag-2']]),
+			self::daily('d2', 'Stretch'),
+		]);
+
+		$this->assertSame(['matched' => [], 'toNextcloud' => ['Stretch@1'], 'neverDue' => []], self::summary($plan));
+	}
+
+	public function testNeverDueDailiesGetNoTask(): void {
+		$plan = self::plan([self::list(1, 'tag-1', default: true)], [self::task(1, 'Off')], [
+			self::daily('d1', 'Off', ['frequency' => 'weekly', 'repeat' => ['m' => false]]),
+		]);
+
+		$this->assertSame(['matched' => [], 'toNextcloud' => [], 'neverDue' => ['Off']], self::summary($plan));
+	}
+
+	public function testLeavesOutDailiesTheAppCreated(): void {
+		$plan = self::plan([self::list(1, 'tag-1', default: true)], [], [
+			self::daily('d1', 'Meditate', ['alias' => TaskMapper::alias('some-task')]),
+		]);
+
+		$this->assertSame([], $plan->toNextcloud);
+	}
+
+	public function testEachTaskAndDailyIsUsedOnce(): void {
+		$plan = self::plan([self::list(1, 'tag-1', default: true)], [
+			self::task(1, 'Meditate', modified: 1),
+			self::task(1, 'Meditate', modified: 2),
+		], [
+			self::daily('d1', 'Meditate', ['createdAt' => '2026-02-01T00:00:00.000Z']),
+			self::daily('d2', 'Meditate', ['createdAt' => '2026-01-01T00:00:00.000Z']),
+			self::daily('d3', 'Meditate', ['createdAt' => '2026-03-01T00:00:00.000Z']),
+		]);
+
+		$this->assertSame(['matched' => ['Meditate=d2', 'Meditate=d1'], 'toNextcloud' => ['Meditate@1'], 'neverDue' => []], self::summary($plan));
+	}
+}

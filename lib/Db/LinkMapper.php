@@ -78,6 +78,17 @@ class LinkMapper extends QBMapper {
 		$qb->executeStatement();
 	}
 
+	/**
+	 * Forget the user's Daily Links; the Dailies and Recurring Tasks themselves stay.
+	 */
+	public function deleteDailiesForUser(string $uid): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete($this->getTableName())
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($uid)))
+			->andWhere($qb->expr()->eq('habitica_type', $qb->createNamedParameter(Link::TYPE_DAILY)));
+		$qb->executeStatement();
+	}
+
 	public function deleteForUser(string $uid): void {
 		$qb = $this->db->getQueryBuilder();
 		$qb->delete($this->getTableName())

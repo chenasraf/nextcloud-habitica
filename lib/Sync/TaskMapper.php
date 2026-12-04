@@ -63,6 +63,7 @@ final class TaskMapper {
 			parentUid: self::parentUid($todo),
 			lastModified: $lastModified,
 			dueTime: $dueTime,
+			recurring: isset($todo->RRULE),
 		);
 	}
 
@@ -114,6 +115,22 @@ final class TaskMapper {
 			self::writePriority($component, $fields->difficulty, $difficulty);
 			self::writeCategories($component, $fields->categories);
 		}
+		return $calendar->serialize();
+	}
+
+	/**
+	 * A new Recurring Task for a Daily: due on $day, which must be a day the Daily is due, and
+	 * repeating by $rule from there. The start is the same day, since a repeat rule counts from it.
+	 */
+	public static function newRecurringVTodo(TaskFields $fields, string $uid, \DateTimeInterface $now, string $rule, string $day, \DateTimeZone $tz = new \DateTimeZone('UTC'), DifficultyMap $difficulty = new DifficultyMap()): string {
+		$ics = self::newVTodo(new TaskFields($fields->title, $fields->notes, false, $day, $fields->reminders, $fields->difficulty, $fields->categories), $uid, $now, $tz, $difficulty);
+		[$calendar, $todo] = self::parse($ics) ?? [null, null];
+		$start = \DateTimeImmutable::createFromFormat('!Y-m-d', $day, $tz);
+		if ($calendar === null || $todo === null || $start === false) {
+			return $ics;
+		}
+		$todo->add('DTSTART', $start, ['VALUE' => 'DATE']);
+		$todo->add('RRULE', $rule);
 		return $calendar->serialize();
 	}
 

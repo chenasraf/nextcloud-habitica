@@ -173,6 +173,37 @@ class HabiticaClient {
 	}
 
 	/**
+	 * The account's Dailies.
+	 *
+	 * @return list<array<array-key, mixed>>
+	 * @throws HabiticaException
+	 */
+	public function listDailies(Credentials $credentials): array {
+		$dailies = [];
+		/** @psalm-suppress MixedAssignment */
+		foreach (Json::asArray($this->request($credentials, 'GET', 'tasks/user?type=dailys')) as $daily) {
+			if (is_array($daily) && Json::stringAt($daily, 'id') !== null) {
+				$dailies[] = $daily;
+			}
+		}
+		return $dailies;
+	}
+
+	/**
+	 * What decides the account's Habitica Day: its time zone and the hour a new day starts.
+	 *
+	 * @return array{timezoneOffset: int, dayStart: int} The offset in minutes behind UTC, as JavaScript counts it
+	 * @throws HabiticaException
+	 */
+	public function getDaySettings(Credentials $credentials): array {
+		$preferences = Json::asArray(Json::asArray($this->request($credentials, 'GET', 'user?userFields=preferences.timezoneOffset,preferences.dayStart'))['preferences'] ?? null);
+		return [
+			'timezoneOffset' => Json::intAt($preferences, 'timezoneOffset') ?? 0,
+			'dayStart' => Json::intAt($preferences, 'dayStart') ?? 0,
+		];
+	}
+
+	/**
 	 * The account's open To-Dos.
 	 *
 	 * @return list<array<array-key, mixed>>

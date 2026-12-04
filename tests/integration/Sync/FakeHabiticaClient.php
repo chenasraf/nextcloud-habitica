@@ -36,6 +36,19 @@ class FakeHabiticaClient extends HabiticaClient {
 		return array_values($this->todos);
 	}
 
+	/** @var array<string, array<string, mixed>> Dailies by ID */
+	public array $dailies = [];
+	/** @var array{timezoneOffset: int, dayStart: int} */
+	public array $daySettings = ['timezoneOffset' => -120, 'dayStart' => 0];
+
+	public function listDailies(Credentials $credentials): array {
+		return array_values($this->dailies);
+	}
+
+	public function getDaySettings(Credentials $credentials): array {
+		return $this->daySettings;
+	}
+
 	public function createTodo(Credentials $credentials, array $todo): array {
 		if (in_array($todo['text'] ?? null, $this->failingTitles, true)) {
 			throw new HabiticaException('Task text too long', 400);

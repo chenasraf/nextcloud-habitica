@@ -40,6 +40,7 @@ use OCP\AppFramework\Db\Entity;
 class Link extends Entity {
 	public const TYPE_TODO = 'todo';
 	public const TYPE_CHECKLIST_ITEM = 'checklist_item';
+	public const TYPE_DAILY = 'daily';
 
 	protected string $userId = '';
 	protected int $calendarId = 0;
@@ -63,6 +64,10 @@ class Link extends Entity {
 
 	public function isChecklistItem(): bool {
 		return $this->habiticaType === self::TYPE_CHECKLIST_ITEM;
+	}
+
+	public function isDaily(): bool {
+		return $this->habiticaType === self::TYPE_DAILY;
 	}
 
 	/**

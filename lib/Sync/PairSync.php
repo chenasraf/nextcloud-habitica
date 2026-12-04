@@ -103,7 +103,10 @@ class PairSync {
 		return $removed;
 	}
 
-	public function link(string $uid, int $calendarId, string $objectUri, string $taskUid, string $habiticaId, TaskFields $fields, ?string $appReminder = null): Link {
+	/**
+	 * @param Link::TYPE_TODO|Link::TYPE_DAILY $type
+	 */
+	public function link(string $uid, int $calendarId, string $objectUri, string $taskUid, string $habiticaId, TaskFields $fields, ?string $appReminder = null, string $type = Link::TYPE_TODO): Link {
 		$now = $this->timeFactory->getTime();
 		$link = new Link();
 		$link->setUserId($uid);
@@ -111,7 +114,7 @@ class PairSync {
 		$link->setObjectUri($objectUri);
 		$link->setTaskUid($taskUid);
 		$link->setHabiticaId($habiticaId);
-		$link->setHabiticaType(Link::TYPE_TODO);
+		$link->setHabiticaType($type);
 		$link->setBaselineHashes($fields->hashes());
 		$link->setAppReminder($appReminder);
 		$link->setSyncedAt($now);

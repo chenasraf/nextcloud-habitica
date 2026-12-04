@@ -82,6 +82,7 @@ final class PreferencesController extends OCSController {
 			'due_time_reminder' => $this->preferences->dueTimeReminder($uid),
 			'from_priority' => array_values($map->fromPriority),
 			'to_priority' => $map->toPriority,
+			'dailies' => $this->preferences->dailies($uid),
 		];
 	}
 

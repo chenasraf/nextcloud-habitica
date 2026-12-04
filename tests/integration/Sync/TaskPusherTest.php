@@ -7,6 +7,7 @@ namespace OCA\Habitica\Tests\Integration\Sync;
 use OCA\DAV\CalDAV\CalDavBackend;
 use OCA\Habitica\BackgroundJob\SyncUserJob;
 use OCA\Habitica\Db\ActivityMapper;
+use OCA\Habitica\Db\Link;
 use OCA\Habitica\Db\LinkMapper;
 use OCA\Habitica\Db\SyncedList;
 use OCA\Habitica\Db\SyncedListMapper;
@@ -164,6 +165,30 @@ class TaskPusherTest extends TestCase {
 		$this->pusher->push($this->calendarId, 'a.ics', false);
 
 		$this->assertSame(["up:$id"], $this->habitica->scores);
+	}
+
+	public function testChangesToARecurringTaskLinkedToADailyAreLeftToTheFullSync(): void {
+		$this->putTask('a', "SUMMARY:Meditate\r\nDTSTART;VALUE=DATE:20270115\r\nRRULE:FREQ=DAILY");
+		$link = new Link();
+		$link->setUserId(self::UID);
+		$link->setCalendarId($this->calendarId);
+		$link->setObjectUri('a.ics');
+		$link->setTaskUid('a');
+		$link->setHabiticaId('daily-1');
+		$link->setHabiticaType(Link::TYPE_DAILY);
+		$link->setSyncedAt(1);
+		$link->setCreatedAt(1);
+		$this->links->insert($link);
+
+		$this->putTask('a', "SUMMARY:Meditate\r\nDTSTART;VALUE=DATE:20270115\r\nRRULE:FREQ=DAILY\r\nSTATUS:COMPLETED", false);
+		$this->pusher->push($this->calendarId, 'a.ics', false);
+		$this->backend->deleteCalendarObject($this->calendarId, 'a.ics', CalDavBackend::CALENDAR_TYPE_CALENDAR, true);
+		$this->pusher->push($this->calendarId, 'a.ics', true);
+
+		$this->assertSame([], $this->habitica->todos);
+		$this->assertSame([], $this->habitica->scores);
+		$this->assertSame([], $this->habitica->deleted);
+		$this->assertCount(1, $this->links->findForUser(self::UID));
 	}
 
 	public function testDeletingALinkedOpenTaskDeletesTheTodo(): void {

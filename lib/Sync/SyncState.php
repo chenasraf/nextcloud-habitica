@@ -28,6 +28,8 @@ final class SyncState {
 	private array $touched = [];
 	/** @var array<string, list<Link>> Checklist Item Links by the Habitica ID of their To-Do */
 	private array $itemLinks = [];
+	/** @var array<string, Link> Daily Links by the Daily's Habitica ID */
+	private array $dailyLinks = [];
 
 	/**
 	 * @param list<SyncedList> $lists Every Synced List, including those still waiting for their First Sync
@@ -46,6 +48,12 @@ final class SyncState {
 				$this->itemLinks[$parentId][] = $link;
 				continue;
 			}
+			// A Daily is not a To-Do: the To-Do passes must not merge or delete it, yet its task is
+			// linked and must not get a To-Do of its own.
+			if ($link->isDaily()) {
+				$this->addDailyLink($link);
+				continue;
+			}
 			$this->existingLinks[] = $link;
 			$this->addLink($link);
 		}
@@ -60,6 +68,15 @@ final class SyncState {
 	public function addLink(Link $link): void {
 		$this->linksByTask[$link->getCalendarId() . '/' . $link->getObjectUri()] = $link;
 		$this->linksByTodo[$link->getHabiticaId()] = $link;
+	}
+
+	public function addDailyLink(Link $link): void {
+		$this->linksByTask[$link->getCalendarId() . '/' . $link->getObjectUri()] = $link;
+		$this->dailyLinks[$link->getHabiticaId()] = $link;
+	}
+
+	public function linkForDaily(string|int $habiticaId): ?Link {
+		return $this->dailyLinks[(string)$habiticaId] ?? null;
 	}
 
 	/**

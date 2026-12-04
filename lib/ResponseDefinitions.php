@@ -91,6 +91,13 @@ namespace OCA\Habitica;
  *   due_time_reminder: bool,
  *   from_priority: list<string>,
  *   to_priority: array<string, int>,
+ *   dailies: bool,
+ * }
+ *
+ * @psalm-type HabiticaDailiesPreview = array{
+ *   matched: list<HabiticaPreviewItem>,
+ *   to_nextcloud: list<HabiticaPreviewItem>,
+ *   never_due: list<string>,
  * }
  *
  * @psalm-type HabiticaPreviewItem = array{

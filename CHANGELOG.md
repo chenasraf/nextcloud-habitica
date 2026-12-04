@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.1.0](https://github.com/chenasraf/nextcloud-habitica/compare/v1.0.0...v1.1.0) (2026-12-04)
+
+
+### Features
+
+* **dashboard:** show your character's strength, intelligence, constitution and perception ([7518924](https://github.com/chenasraf/nextcloud-habitica/commit/75189249878105738afc4f93a5f28e02096592df))
+* **dashboard:** show your Habitica avatar ([1596005](https://github.com/chenasraf/nextcloud-habitica/commit/15960052366305792fb9a191cafa1893eaad906d))
+* **dashboard:** show your Habitica character, stats and party quest ([d10d486](https://github.com/chenasraf/nextcloud-habitica/commit/d10d486f4f029d1d452c2bdeb94765d242902553))
+
 ## 1.0.0 (2026-12-03)
 
 

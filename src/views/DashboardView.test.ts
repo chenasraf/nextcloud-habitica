@@ -53,6 +53,7 @@ const character: Character = {
   max_mp: 366,
   gold: 7145,
   quest: null,
+  avatar: [],
 }
 
 async function respond(url: string, status: SyncStatus) {

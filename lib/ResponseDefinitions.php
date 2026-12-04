@@ -45,6 +45,13 @@ namespace OCA\Habitica;
  *   collect: list<HabiticaQuestItem>,
  * }
  *
+ * @psalm-type HabiticaAvatarLayer = array{
+ *   sprite: string,
+ *   x: int,
+ *   y: int,
+ *   anchor: 'top'|'bottom',
+ * }
+ *
  * @psalm-type HabiticaCharacter = array{
  *   name: string,
  *   username: string|null,
@@ -58,6 +65,7 @@ namespace OCA\Habitica;
  *   max_mp: float|null,
  *   gold: float,
  *   quest: HabiticaQuest|null,
+ *   avatar: list<HabiticaAvatarLayer>,
  * }
  *
  * @psalm-type HabiticaActivity = array{

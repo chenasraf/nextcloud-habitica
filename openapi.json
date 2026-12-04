@@ -82,6 +82,35 @@
                     }
                 }
             },
+            "AvatarLayer": {
+                "type": "object",
+                "required": [
+                    "sprite",
+                    "x",
+                    "y",
+                    "anchor"
+                ],
+                "properties": {
+                    "sprite": {
+                        "type": "string"
+                    },
+                    "x": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "y": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "anchor": {
+                        "type": "string",
+                        "enum": [
+                            "top",
+                            "bottom"
+                        ]
+                    }
+                }
+            },
             "Character": {
                 "type": "object",
                 "required": [
@@ -96,7 +125,8 @@
                     "mp",
                     "max_mp",
                     "gold",
-                    "quest"
+                    "quest",
+                    "avatar"
                 ],
                 "properties": {
                     "name": {
@@ -157,6 +187,12 @@
                                 "$ref": "#/components/schemas/Quest"
                             }
                         ]
+                    },
+                    "avatar": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/AvatarLayer"
+                        }
                     }
                 }
             },

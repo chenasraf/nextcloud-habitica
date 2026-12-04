@@ -23,6 +23,7 @@ function character(overrides: Partial<Character> = {}): Character {
     max_mp: 366,
     gold: 71.8,
     quest: null,
+    avatar: [],
     ...overrides,
   }
 }
@@ -110,6 +111,22 @@ describe('CharacterPanel', () => {
     expect(wrapper.text()).toContain('Fire Coral')
     expect(wrapper.text()).toContain('7 / 20')
     expect(wrapper.text()).toContain('0 / 20')
+  })
+
+  it('draws the avatar beside the name', async () => {
+    const wrapper = await mountWith(
+      character({ avatar: [{ sprite: 'head_0.png', x: 24, y: 24, anchor: 'top' }] }),
+    )
+
+    const avatar = wrapper.findComponent({ name: 'AvatarCanvas' })
+    expect(avatar.exists()).toBe(true)
+    expect(avatar.props('label')).toBe('Avatar of Kumo')
+  })
+
+  it('has no avatar without layers', async () => {
+    const wrapper = await mountWith(character())
+
+    expect(wrapper.findComponent({ name: 'AvatarCanvas' }).exists()).toBe(false)
   })
 
   it('has no quest section without a quest', async () => {

@@ -85,6 +85,7 @@ class CharacterServiceTest extends TestCase {
 			'max_mp' => 366.0,
 			'gold' => 7145.8,
 			'quest' => null,
+			'avatar' => [['sprite' => 'head_0.png', 'x' => 24, 'y' => 24, 'anchor' => 'top']],
 		], $this->service->get('alice'));
 	}
 

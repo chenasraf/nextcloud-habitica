@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Habitica\Service;
 
 use OCA\Habitica\AppInfo\Application;
+use OCA\Habitica\Habitica\Avatar;
 use OCA\Habitica\Habitica\Credentials;
 use OCA\Habitica\Habitica\HabiticaClient;
 use OCA\Habitica\Habitica\HabiticaException;
@@ -123,6 +124,7 @@ class CharacterService {
 			'max_mp' => $hasClass ? $number('maxMP') : null,
 			'gold' => $number('gp'),
 			'quest' => $quest,
+			'avatar' => Avatar::layers($user),
 		];
 	}
 

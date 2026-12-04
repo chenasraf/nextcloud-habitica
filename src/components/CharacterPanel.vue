@@ -1,84 +1,90 @@
 <template>
-  <aside class="character" :aria-label="strings.title">
-    <NcLoadingIcon v-if="loading && !character" :size="32" />
+  <div>
+    <aside class="character" :aria-label="strings.title">
+      <NcLoadingIcon v-if="loading && !character" :size="32" />
 
-    <p v-else-if="error" class="muted">{{ error }}</p>
+      <p v-else-if="error" class="muted">{{ error }}</p>
 
-    <div v-else-if="character" class="hero">
-      <AvatarCanvas
-        v-if="character.avatar?.length"
-        :layers="character.avatar"
-        :label="avatarLabel"
-      />
+      <div v-else-if="character" class="hero">
+        <AvatarCanvas
+          v-if="character.avatar?.length"
+          :layers="character.avatar"
+          :label="avatarLabel"
+        />
 
-      <div class="hero__info">
-        <h3 class="name">{{ character.name }}</h3>
-        <p class="muted">{{ summary }}</p>
+        <div class="hero__info">
+          <h3 class="name">{{ character.name }}</h3>
+          <p class="muted">{{ summary }}</p>
 
-        <div class="stats">
-          <div v-for="bar in bars" :key="bar.key" :class="['stat', `stat--${bar.key}`]">
-            <div class="stat__label">
-              <component :is="bar.icon" :size="16" />
-              <span>{{ bar.label }}</span>
-              <span class="stat__value">{{ bar.text }}</span>
+          <div class="stats">
+            <div v-for="bar in bars" :key="bar.key" :class="['stat', `stat--${bar.key}`]">
+              <div class="stat__label">
+                <component :is="bar.icon" :size="16" />
+                <span>{{ bar.label }}</span>
+                <span class="stat__value">{{ bar.text }}</span>
+              </div>
+              <div
+                class="stat__track"
+                role="progressbar"
+                :aria-label="bar.label"
+                aria-valuemin="0"
+                :aria-valuemax="bar.max"
+                :aria-valuenow="bar.value"
+              >
+                <div class="stat__fill" :style="{ width: `${bar.percent}%` }" />
+              </div>
             </div>
-            <div
-              class="stat__track"
-              role="progressbar"
-              :aria-label="bar.label"
-              aria-valuemin="0"
-              :aria-valuemax="bar.max"
-              :aria-valuenow="bar.value"
-            >
-              <div class="stat__fill" :style="{ width: `${bar.percent}%` }" />
-            </div>
-          </div>
 
-          <div class="stat stat--gold">
-            <div class="stat__label">
-              <CircleMultipleIcon :size="16" />
-              <span>{{ strings.gold }}</span>
-              <span class="stat__value">{{ whole(character.gold) }}</span>
+            <div class="stat stat--gold">
+              <div class="stat__label">
+                <CircleMultipleIcon :size="16" />
+                <span>{{ strings.gold }}</span>
+                <span class="stat__value">{{ whole(character.gold) }}</span>
+              </div>
             </div>
           </div>
         </div>
       </div>
-    </div>
 
-    <section v-if="character && quest" class="quest">
-      <h4>{{ strings.quest }}</h4>
-      <p>{{ quest.name }}</p>
+      <section v-if="character && quest" class="quest">
+        <h4>{{ strings.quest }}</h4>
+        <p>{{ quest.name }}</p>
 
-      <div v-if="quest.boss" class="stat stat--boss">
-        <div class="stat__label">
-          <SkullIcon :size="16" />
-          <span>{{ quest.boss.name }}</span>
-          <span class="stat__value">{{ outOf(Math.ceil(quest.boss.hp), quest.boss.max_hp) }}</span>
-        </div>
-        <div
-          class="stat__track"
-          role="progressbar"
-          :aria-label="quest.boss.name"
-          aria-valuemin="0"
-          :aria-valuemax="quest.boss.max_hp"
-          :aria-valuenow="quest.boss.hp"
-        >
+        <div v-if="quest.boss" class="stat stat--boss">
+          <div class="stat__label">
+            <SkullIcon :size="16" />
+            <span>{{ quest.boss.name }}</span>
+            <span class="stat__value">{{
+              outOf(Math.ceil(quest.boss.hp), quest.boss.max_hp)
+            }}</span>
+          </div>
           <div
-            class="stat__fill"
-            :style="{ width: `${percent(quest.boss.hp, quest.boss.max_hp)}%` }"
-          />
+            class="stat__track"
+            role="progressbar"
+            :aria-label="quest.boss.name"
+            aria-valuemin="0"
+            :aria-valuemax="quest.boss.max_hp"
+            :aria-valuenow="quest.boss.hp"
+          >
+            <div
+              class="stat__fill"
+              :style="{ width: `${percent(quest.boss.hp, quest.boss.max_hp)}%` }"
+            />
+          </div>
         </div>
-      </div>
 
-      <ul v-if="quest.collect.length" class="items">
-        <li v-for="item in quest.collect" :key="item.name" class="stat__label">
-          <PackageVariantIcon :size="16" />
-          <span>{{ item.name }}</span>
-          <span class="stat__value">{{ outOf(item.have, item.need) }}</span>
-        </li>
-      </ul>
-    </section>
-  </aside>
+        <ul v-if="quest.collect.length" class="items">
+          <li v-for="item in quest.collect" :key="item.name" class="stat__label">
+            <PackageVariantIcon :size="16" />
+            <span>{{ item.name }}</span>
+            <span class="stat__value">{{ outOf(item.have, item.need) }}</span>
+          </li>
+        </ul>
+      </section>
+    </aside>
+
+    <AttributeCards v-if="character?.attributes" :attributes="character.attributes" />
+  </div>
 </template>
 
 <script lang="ts">
@@ -93,6 +99,7 @@ import StarIcon from '@icons/Star.vue'
 import WaterIcon from '@icons/Water.vue'
 
 import { ocs } from '@/axios'
+import AttributeCards, { type Attributes } from '@/components/AttributeCards.vue'
 import AvatarCanvas, { type AvatarLayer } from '@/components/AvatarCanvas.vue'
 
 export interface Quest {
@@ -115,6 +122,7 @@ export interface Character {
   gold: number
   quest: Quest | null
   avatar: AvatarLayer[]
+  attributes: Attributes | null
 }
 
 interface Bar {
@@ -136,6 +144,7 @@ function errorMessage(e: unknown, fallback: string): string {
 export default defineComponent({
   name: 'CharacterPanel',
   components: {
+    AttributeCards,
     AvatarCanvas,
     CircleMultipleIcon,
     NcLoadingIcon,

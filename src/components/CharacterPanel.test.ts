@@ -24,6 +24,7 @@ function character(overrides: Partial<Character> = {}): Character {
     gold: 71.8,
     quest: null,
     avatar: [],
+    attributes: null,
     ...overrides,
   }
 }
@@ -121,6 +122,23 @@ describe('CharacterPanel', () => {
     const avatar = wrapper.findComponent({ name: 'AvatarCanvas' })
     expect(avatar.exists()).toBe(true)
     expect(avatar.props('label')).toBe('Avatar of Kumo')
+  })
+
+  it('shows the attribute cards below the character card', async () => {
+    const attribute = { total: 37, level: 37, equipment: 0, allocated: 0, buffs: 0 }
+    const wrapper = await mountWith(
+      character({ attributes: { str: attribute, int: attribute, con: attribute, per: attribute } }),
+    )
+
+    const cards = wrapper.findComponent({ name: 'AttributeCards' })
+    expect(cards.exists()).toBe(true)
+    expect(wrapper.find('aside.character + .attributes').exists()).toBe(true)
+  })
+
+  it('has no attribute cards when they could not be worked out', async () => {
+    const wrapper = await mountWith(character())
+
+    expect(wrapper.findComponent({ name: 'AttributeCards' }).exists()).toBe(false)
   })
 
   it('has no avatar without layers', async () => {

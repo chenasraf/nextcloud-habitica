@@ -52,6 +52,14 @@ namespace OCA\Habitica;
  *   anchor: 'top'|'bottom',
  * }
  *
+ * @psalm-type HabiticaAttribute = array{
+ *   total: float,
+ *   level: int,
+ *   equipment: float,
+ *   allocated: float,
+ *   buffs: float,
+ * }
+ *
  * @psalm-type HabiticaCharacter = array{
  *   name: string,
  *   username: string|null,
@@ -66,6 +74,7 @@ namespace OCA\Habitica;
  *   gold: float,
  *   quest: HabiticaQuest|null,
  *   avatar: list<HabiticaAvatarLayer>,
+ *   attributes: array{str: HabiticaAttribute, int: HabiticaAttribute, con: HabiticaAttribute, per: HabiticaAttribute}|null,
  * }
  *
  * @psalm-type HabiticaActivity = array{

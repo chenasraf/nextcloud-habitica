@@ -82,6 +82,38 @@
                     }
                 }
             },
+            "Attribute": {
+                "type": "object",
+                "required": [
+                    "total",
+                    "level",
+                    "equipment",
+                    "allocated",
+                    "buffs"
+                ],
+                "properties": {
+                    "total": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "level": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "equipment": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "allocated": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "buffs": {
+                        "type": "number",
+                        "format": "double"
+                    }
+                }
+            },
             "AvatarLayer": {
                 "type": "object",
                 "required": [
@@ -126,7 +158,8 @@
                     "max_mp",
                     "gold",
                     "quest",
-                    "avatar"
+                    "avatar",
+                    "attributes"
                 ],
                 "properties": {
                     "name": {
@@ -192,6 +225,30 @@
                         "type": "array",
                         "items": {
                             "$ref": "#/components/schemas/AvatarLayer"
+                        }
+                    },
+                    "attributes": {
+                        "type": "object",
+                        "nullable": true,
+                        "required": [
+                            "str",
+                            "int",
+                            "con",
+                            "per"
+                        ],
+                        "properties": {
+                            "str": {
+                                "$ref": "#/components/schemas/Attribute"
+                            },
+                            "int": {
+                                "$ref": "#/components/schemas/Attribute"
+                            },
+                            "con": {
+                                "$ref": "#/components/schemas/Attribute"
+                            },
+                            "per": {
+                                "$ref": "#/components/schemas/Attribute"
+                            }
                         }
                     }
                 }

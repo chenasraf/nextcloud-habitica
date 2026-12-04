@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Habitica\Service;
 
 use OCA\Habitica\AppInfo\Application;
+use OCA\Habitica\Habitica\Attributes;
 use OCA\Habitica\Habitica\Avatar;
 use OCA\Habitica\Habitica\Credentials;
 use OCA\Habitica\Habitica\HabiticaClient;
@@ -19,16 +20,19 @@ use OCP\ICache;
 use OCP\ICacheFactory;
 
 /**
- * The connected Habitica character as the dashboard shows it: stats and the party's quest.
- * Kept for a few minutes so opening the dashboard does not spend the account's rate limit.
+ * The connected Habitica character as the dashboard shows it: stats, attributes, avatar and the
+ * party's quest. Kept for a few minutes so opening the dashboard does not spend the account's
+ * rate limit.
  *
  * @psalm-import-type HabiticaCharacter from ResponseDefinitions
  * @psalm-import-type HabiticaQuest from ResponseDefinitions
+ * @psalm-import-type HabiticaAttribute from ResponseDefinitions
+ * @psalm-import-type GearStats from Attributes
  */
 class CharacterService {
 	public const CACHE_SECONDS = 300;
-	/** Quest texts and targets only change with Habitica releases. */
-	public const QUESTS_CACHE_SECONDS = 7 * 24 * 60 * 60;
+	/** Quests and gear only change with Habitica releases. */
+	public const CONTENT_CACHE_SECONDS = 7 * 24 * 60 * 60;
 	private const CLASSES = ['warrior', 'rogue', 'wizard', 'healer'];
 
 	private ICache $cache;
@@ -62,21 +66,36 @@ class CharacterService {
 		// Someone is waiting on the page: better to fail now than to sit out the rate limit.
 		$habitica = $this->habitica->withoutWaiting();
 		$user = $habitica->getFullUser($credentials);
-		$questKnown = true;
-		try {
-			$quest = $this->quest($habitica, $credentials, $user);
-		} catch (InvalidCredentialsException $e) {
-			throw $e;
-		} catch (HabiticaException) {
-			$quest = null;
-			$questKnown = false;
-		}
+		$complete = true;
+		$quest = self::extra(fn () => $this->quest($habitica, $credentials, $user), $complete);
+		$attributes = self::extra(fn () => Attributes::of($user, $this->gear($habitica, $credentials)), $complete);
 
-		$character = self::character($user, $quest);
-		if ($questKnown) {
+		$character = self::character($user, $quest, $attributes);
+		if ($complete) {
 			$this->cache->set($key, $character, self::CACHE_SECONDS);
 		}
 		return $character;
+	}
+
+	/**
+	 * A part of the character that can be left out when Habitica fails to provide it. Leaving it
+	 * out marks the character incomplete, so it isn't kept and the next load tries again.
+	 *
+	 * @template T
+	 * @param callable(): T $load
+	 * @param-out bool $complete
+	 * @return T|null
+	 * @throws InvalidCredentialsException
+	 */
+	private static function extra(callable $load, bool &$complete): mixed {
+		try {
+			return $load();
+		} catch (InvalidCredentialsException $e) {
+			throw $e;
+		} catch (HabiticaException) {
+			$complete = false;
+			return null;
+		}
 	}
 
 	/**
@@ -96,9 +115,10 @@ class CharacterService {
 	/**
 	 * @param array<array-key, mixed> $user
 	 * @param HabiticaQuest|null $quest
+	 * @param array{str: HabiticaAttribute, int: HabiticaAttribute, con: HabiticaAttribute, per: HabiticaAttribute}|null $attributes
 	 * @return HabiticaCharacter
 	 */
-	private static function character(array $user, ?array $quest): array {
+	private static function character(array $user, ?array $quest, ?array $attributes): array {
 		$stats = Json::asArray($user['stats'] ?? null);
 		$number = static fn (string $key): float => Json::numberAt($stats, $key) ?? 0.0;
 
@@ -125,7 +145,26 @@ class CharacterService {
 			'gold' => $number('gp'),
 			'quest' => $quest,
 			'avatar' => Avatar::layers($user),
+			'attributes' => $attributes,
 		];
+	}
+
+	/**
+	 * Every gear item's stats and class, kept for a week: gear only changes with Habitica releases.
+	 *
+	 * @return array<string, GearStats>
+	 * @throws HabiticaException
+	 */
+	private function gear(HabiticaClient $habitica, Credentials $credentials): array {
+		/** @psalm-suppress MixedAssignment */
+		$cached = $this->cache->get('gear');
+		if (is_array($cached)) {
+			/** @var array<string, GearStats> $cached */
+			return $cached;
+		}
+		$gear = Attributes::gearStats($habitica->listGear($credentials));
+		$this->cache->set('gear', $gear, self::CONTENT_CACHE_SECONDS);
+		return $gear;
 	}
 
 	/**
@@ -212,7 +251,7 @@ class CharacterService {
 			];
 		}
 
-		$this->cache->set($key, $quests, self::QUESTS_CACHE_SECONDS);
+		$this->cache->set($key, $quests, self::CONTENT_CACHE_SECONDS);
 		return $quests;
 	}
 }

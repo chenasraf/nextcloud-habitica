@@ -86,7 +86,37 @@ class CharacterServiceTest extends TestCase {
 			'gold' => 7145.8,
 			'quest' => null,
 			'avatar' => [['sprite' => 'head_0.png', 'x' => 24, 'y' => 24, 'anchor' => 'top']],
+			'attributes' => [
+				'str' => ['total' => 37.0, 'level' => 37, 'equipment' => 0.0, 'allocated' => 0.0, 'buffs' => 0.0],
+				'int' => ['total' => 37.0, 'level' => 37, 'equipment' => 0.0, 'allocated' => 0.0, 'buffs' => 0.0],
+				'con' => ['total' => 37.0, 'level' => 37, 'equipment' => 0.0, 'allocated' => 0.0, 'buffs' => 0.0],
+				'per' => ['total' => 37.0, 'level' => 37, 'equipment' => 0.0, 'allocated' => 0.0, 'buffs' => 0.0],
+			],
 		], $this->service->get('alice'));
+	}
+
+	public function testAddsUpEquippedGearFromHabiticasCatalogue(): void {
+		$this->habitica->method('getFullUser')->willReturn(self::user(['int' => 32], [
+			'items' => ['gear' => ['equipped' => ['weapon' => 'weapon_wizard_6']]],
+		]));
+		$this->habitica->expects($this->once())->method('listGear')->willReturn([
+			'weapon_wizard_6' => ['klass' => 'wizard', 'int' => 18, 'per' => 10],
+		]);
+
+		$this->assertSame(105.0, $this->service->get('alice')['attributes']['int']['total'] ?? null);
+		$this->service->forget('alice');
+		$this->assertSame(105.0, $this->service->get('alice')['attributes']['int']['total'] ?? null);
+	}
+
+	public function testLeavesTheAttributesOutWhenTheGearCannotBeLoadedAndTriesAgainNextTime(): void {
+		$this->habitica->expects($this->exactly(2))->method('getFullUser')->willReturn(self::user());
+		$this->habitica->method('listGear')->willThrowException(new HabiticaException('down', 503));
+
+		$character = $this->service->get('alice');
+		$this->service->get('alice');
+
+		$this->assertNull($character['attributes']);
+		$this->assertSame(328.0, $character['exp']);
 	}
 
 	public function testHasNoClassOrManaBeforeChoosingOne(): void {

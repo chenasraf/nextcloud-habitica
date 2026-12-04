@@ -34,18 +34,21 @@ class HabiticaClient {
 	private const RATE_LIMIT_KEY_PREFIX = 'rate-limit-reset-';
 	/**
 	 * The content route serves all of Habitica's game data, about 3 MB, and only takes a list of
-	 * sections to leave out. These are all of them but the quests, which brings it to about 230 KB;
-	 * a section Habitica adds later only makes the response bigger.
+	 * sections to leave out, so asking for one section means naming all the others. A section
+	 * Habitica adds later only makes the response bigger.
 	 */
-	private const CONTENT_WITHOUT_QUESTS = 'achievementReleaseDates,achievements,animalColorAchievements,'
-		. 'animalSetAchievements,appearances,armoire,audioThemes,backgrounds,backgroundsFlat,bundles,cardTypes,'
-		. 'categoryOptions,classes,dropEggs,dropHatchingPotions,eggs,events,faq,food,gear,gearTypes,gems,gemsPromo,'
-		. 'hatchingPotions,itemList,loginIncentives,mountInfo,mounts,mystery,officialPinnedItems,petInfo,'
-		. 'petSetCompleteAchievs,pets,potion,premiumHatchingPotions,premiumMounts,premiumPets,'
-		. 'questAchievementThresholds,questEggs,questMounts,questPets,questSeriesAchievements,questsByLevel,'
-		. 'repeatingEvents,special,specialMounts,specialPets,spells,stableAchievements,subscriptionBlocks,'
-		. 'tasksByCategory,timeTravelStable,userCanOwnQuestCategories,userDefaults,userDefaultsMobile,'
-		. 'wackyHatchingPotions,wackyPets';
+	private const CONTENT_SECTIONS = [
+		'achievementReleaseDates', 'achievements', 'animalColorAchievements', 'animalSetAchievements',
+		'appearances', 'armoire', 'audioThemes', 'backgrounds', 'backgroundsFlat', 'bundles', 'cardTypes',
+		'categoryOptions', 'classes', 'dropEggs', 'dropHatchingPotions', 'eggs', 'events', 'faq', 'food', 'gear',
+		'gearTypes', 'gems', 'gemsPromo', 'hatchingPotions', 'itemList', 'loginIncentives', 'mountInfo', 'mounts',
+		'mystery', 'officialPinnedItems', 'petInfo', 'petSetCompleteAchievs', 'pets', 'potion',
+		'premiumHatchingPotions', 'premiumMounts', 'premiumPets', 'questAchievementThresholds', 'questEggs',
+		'questMounts', 'questPets', 'questSeriesAchievements', 'quests', 'questsByLevel', 'repeatingEvents',
+		'special', 'specialMounts', 'specialPets', 'spells', 'stableAchievements', 'subscriptionBlocks',
+		'tasksByCategory', 'timeTravelStable', 'userCanOwnQuestCategories', 'userDefaults', 'userDefaultsMobile',
+		'wackyHatchingPotions', 'wackyPets',
+	];
 
 	private ICache $cache;
 	private bool $impatient = false;
@@ -143,8 +146,30 @@ class HabiticaClient {
 	 * @throws HabiticaException
 	 */
 	public function listQuests(Credentials $credentials, string $language): array {
-		$path = 'content?language=' . rawurlencode($language) . '&filter=' . rawurlencode(self::CONTENT_WITHOUT_QUESTS);
-		return Json::asArray(Json::asArray($this->request($credentials, 'GET', $path))['quests'] ?? null);
+		return Json::asArray($this->contentSection($credentials, 'quests', $language)['quests'] ?? null);
+	}
+
+	/**
+	 * Every piece of Habitica gear, by key, with the stats it gives (about 750 KB).
+	 *
+	 * @return array<array-key, mixed>
+	 * @throws HabiticaException
+	 */
+	public function listGear(Credentials $credentials): array {
+		// The gear section also holds the same items again, grouped by slot and class.
+		$gear = Json::asArray($this->contentSection($credentials, 'gear', 'en', ['gear.tree'])['gear'] ?? null);
+		return Json::asArray($gear['flat'] ?? null);
+	}
+
+	/**
+	 * @param list<string> $alsoLeaveOut Parts of the section to drop, as "section.part"
+	 * @return array<array-key, mixed>
+	 * @throws HabiticaException
+	 */
+	private function contentSection(Credentials $credentials, string $section, string $language, array $alsoLeaveOut = []): array {
+		$leaveOut = [...array_values(array_diff(self::CONTENT_SECTIONS, [$section])), ...$alsoLeaveOut];
+		$path = 'content?language=' . rawurlencode($language) . '&filter=' . rawurlencode(implode(',', $leaveOut));
+		return Json::asArray($this->request($credentials, 'GET', $path));
 	}
 
 	/**

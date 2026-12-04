@@ -279,4 +279,20 @@ class HabiticaClientTest extends TestCase {
 
 		$this->assertSame(['vice1' => ['text' => 'Vice']], $this->client->listQuests($this->credentials, 'he'));
 	}
+
+	public function testGearLeavesOutTheRestOfTheContentAndTheSlotTree(): void {
+		$this->http->expects($this->once())->method('request')
+			->with('GET', $this->callback(function (string $url): bool {
+				$query = [];
+				parse_str((string)parse_url($url, PHP_URL_QUERY), $query);
+				$excluded = explode(',', (string)($query['filter'] ?? ''));
+				$this->assertContains('quests', $excluded);
+				$this->assertContains('gear.tree', $excluded);
+				$this->assertNotContains('gear', $excluded);
+				return true;
+			}))
+			->willReturn($this->response(200, ['success' => true, 'data' => ['gear' => ['flat' => ['head_0' => ['int' => 1]]]]]));
+
+		$this->assertSame(['head_0' => ['int' => 1]], $this->client->listGear($this->credentials));
+	}
 }

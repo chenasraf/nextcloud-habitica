@@ -40,7 +40,7 @@ class CharacterControllerTest extends TestCase {
 		$character = [
 			'name' => 'Kumo', 'username' => 'kumo', 'level' => 75, 'class' => 'wizard',
 			'hp' => 50.0, 'max_hp' => 50.0, 'exp' => 328.0, 'to_next_level' => 2300.0,
-			'mp' => 366.0, 'max_mp' => 366.0, 'gold' => 7145.0, 'quest' => null, 'avatar' => [],
+			'mp' => 366.0, 'max_mp' => 366.0, 'gold' => 7145.0, 'quest' => null, 'avatar' => [], 'attributes' => null,
 		];
 		$this->characters->method('get')->with('alice')->willReturn($character);
 

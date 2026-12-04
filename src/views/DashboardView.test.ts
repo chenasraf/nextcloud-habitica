@@ -54,6 +54,7 @@ const character: Character = {
   gold: 7145,
   quest: null,
   avatar: [],
+  attributes: null,
 }
 
 async function respond(url: string, status: SyncStatus) {

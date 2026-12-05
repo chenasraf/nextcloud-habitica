@@ -143,7 +143,7 @@ class SyncRunnerTest extends TestCase {
 			new UserPreferences(Server::get(IConfig::class)),
 			$this->activityLog($time),
 			$this->createMock(LoggerInterface::class),
-			new DailySync($pairs, new TaskListStore(Server::get(ContainerInterface::class)), new UserPreferences(Server::get(IConfig::class)), $this->activityLog($time), $time, Server::get(ISecureRandom::class), $this->createMock(LoggerInterface::class)),
+			new DailySync($pairs, $this->links, new TaskListStore(Server::get(ContainerInterface::class)), new UserPreferences(Server::get(IConfig::class)), $this->activityLog($time), $time, Server::get(ISecureRandom::class), $this->createMock(LoggerInterface::class)),
 		);
 	}
 
@@ -1041,5 +1041,103 @@ class SyncRunnerTest extends TestCase {
 		$this->assertSame(['Therapy'], array_map(fn (array $m) => $m['task']->fields->title, $plan->matches));
 		$this->assertSame(['Stretch'], array_map(fn (array $i) => $i['daily']['text'], $plan->toNextcloud));
 		$this->assertSame([], $this->links->findForUser(self::UID));
+	}
+
+	/**
+	 * A Daily due every day, linked to its task, which is due today (Friday 2027-01-15).
+	 */
+	private function linkedEveryDayDaily(): void {
+		$this->turnOnDailies();
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Stretch\r\nDTSTART;VALUE=DATE:20270115\r\nDUE;VALUE=DATE:20270115\r\nRRULE:FREQ=DAILY");
+		$this->addDaily('d1', 'Stretch', ['frequency' => 'daily']);
+		$this->runner()->run(self::UID);
+		$this->assertCount(1, $this->links->findForUser(self::UID));
+	}
+
+	private function mineObject(): string {
+		return (string)($this->backend->getCalendarObject($this->calendarId, 'mine.ics')['calendardata'] ?? '');
+	}
+
+	public function testTickingADailyMovesItsTaskToTheNextOccurrence(): void {
+		$this->linkedEveryDayDaily();
+		$this->habitica->dailies['d1']['completed'] = true;
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(1, $result->updatedInNextcloud);
+		$ics = $this->mineObject();
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270116\r\n", $ics);
+		$this->assertStringContainsString("DTSTART;VALUE=DATE:20270116\r\n", $ics);
+		$this->assertStringContainsString("STATUS:NEEDS-ACTION\r\n", $ics);
+		$this->assertTrue($this->task('mine')->isOpen());
+		$this->assertSame(['completed: Stretch'], $this->activity());
+		$this->assertSame([], $this->habitica->todos);
+	}
+
+	public function testATickIsAppliedOnce(): void {
+		$this->linkedEveryDayDaily();
+		$this->habitica->dailies['d1']['completed'] = true;
+		$this->runner()->run(self::UID);
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(0, $result->updatedInNextcloud);
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270116\r\n", $this->mineObject());
+		$this->assertSame(['completed: Stretch'], $this->activity());
+	}
+
+	public function testUntickingTheSameDayMovesTheTaskBack(): void {
+		$this->linkedEveryDayDaily();
+		$this->habitica->dailies['d1']['completed'] = true;
+		$this->runner()->run(self::UID);
+		$this->habitica->dailies['d1']['completed'] = false;
+
+		$this->runner()->run(self::UID);
+
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270115\r\n", $this->mineObject());
+		$this->assertStringContainsString("DTSTART;VALUE=DATE:20270115\r\n", $this->mineObject());
+		$this->habitica->dailies['d1']['completed'] = true;
+		$this->runner()->run(self::UID);
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270116\r\n", $this->mineObject());
+	}
+
+	public function testUntickingLeavesATaskMovedSinceAlone(): void {
+		$this->linkedEveryDayDaily();
+		$this->habitica->dailies['d1']['completed'] = true;
+		$this->runner()->run(self::UID);
+		$this->editTask($this->calendarId, 'mine', "SUMMARY:Stretch\r\nDTSTART;VALUE=DATE:20270120\r\nDUE;VALUE=DATE:20270120\r\nRRULE:FREQ=DAILY");
+		$this->habitica->dailies['d1']['completed'] = false;
+
+		$this->runner()->run(self::UID);
+
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270120\r\n", $this->mineObject());
+	}
+
+	public function testATickBeforeTheResetCountsForTheDayOfTheLastReset(): void {
+		// The last reset was yesterday morning, so a tick now completes Thursday's occurrence.
+		$this->habitica->daySettings['lastCron'] = 1_799_992_800 - 86400;
+		$this->turnOnDailies();
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Stretch\r\nDTSTART;VALUE=DATE:20270114\r\nDUE;VALUE=DATE:20270114\r\nRRULE:FREQ=DAILY");
+		$this->addDaily('d1', 'Stretch', ['frequency' => 'daily']);
+		$this->runner()->run(self::UID);
+		$this->habitica->dailies['d1']['completed'] = true;
+
+		$this->runner()->run(self::UID);
+
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270115\r\n", $this->mineObject());
+	}
+
+	public function testATickOnADailyNotDueYetLeavesItsTaskAlone(): void {
+		$this->turnOnDailies();
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Therapy\r\nDTSTART;VALUE=DATE:20270121\r\nDUE;VALUE=DATE:20270121\r\nRRULE:FREQ=WEEKLY;BYDAY=TH");
+		$this->addDaily('d1', 'Therapy');
+		$this->runner()->run(self::UID);
+		$this->habitica->dailies['d1']['completed'] = true;
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(0, $result->updatedInNextcloud);
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270121\r\n", $this->mineObject());
+		$this->assertSame([], $this->activity());
 	}
 }

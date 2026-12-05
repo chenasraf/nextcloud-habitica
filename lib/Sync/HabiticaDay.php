@@ -22,6 +22,18 @@ final class HabiticaDay {
 		return gmdate('Y-m-d', $time - $timezoneOffset * 60 - $dayStart * 3600);
 	}
 
+	/**
+	 * The Habitica Day the user's Dailies are being ticked for. Habitica only starts a new day when
+	 * its reset runs, which happens when the user next opens a Habitica app, so until then ticks
+	 * still count for the day of the last reset.
+	 *
+	 * @param int|null $lastReset When Habitica's reset last ran (its lastCron), if known
+	 * @return string The day as "YYYY-MM-DD"
+	 */
+	public static function current(int $now, ?int $lastReset, int $timezoneOffset, int $dayStart): string {
+		return self::at(min($now, $lastReset ?? $now), $timezoneOffset, $dayStart);
+	}
+
 	public static function next(string $day): string {
 		$date = \DateTimeImmutable::createFromFormat('!Y-m-d', $day, new \DateTimeZone('UTC'));
 		return $date !== false ? $date->modify('+1 day')->format('Y-m-d') : $day;

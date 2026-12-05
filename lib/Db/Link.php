@@ -32,6 +32,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setBaseline(?string $baseline)
  * @method string|null getAppReminder()
  * @method void setAppReminder(?string $appReminder)
+ * @method string|null getCompletion()
+ * @method void setCompletion(?string $completion)
  * @method int getSyncedAt()
  * @method void setSyncedAt(int $syncedAt)
  * @method int getCreatedAt()
@@ -53,6 +55,8 @@ class Link extends Entity {
 	protected ?string $appReminder = null;
 	/** For a Checklist Item, the Habitica ID of its To-Do */
 	protected ?string $parentId = null;
+	/** For a Daily, the last Habitica Day it was completed for and how that moved its task */
+	protected ?string $completion = null;
 	protected int $syncedAt = 0;
 	protected int $createdAt = 0;
 
@@ -68,6 +72,23 @@ class Link extends Entity {
 
 	public function isDaily(): bool {
 		return $this->habiticaType === self::TYPE_DAILY;
+	}
+
+	/**
+	 * @return array{day: string, from: string|null, to: string|null}|null The Habitica Day the Daily
+	 *                                                                     was last completed for, and the days its task's occurrence moved from and to
+	 */
+	public function dailyCompletion(): ?array {
+		$decoded = Json::asArray(json_decode($this->completion ?? '', true));
+		$day = Json::stringAt($decoded, 'day');
+		if ($day === null) {
+			return null;
+		}
+		return ['day' => $day, 'from' => Json::stringAt($decoded, 'from'), 'to' => Json::stringAt($decoded, 'to')];
+	}
+
+	public function setDailyCompletion(?string $day, ?string $from = null, ?string $to = null): void {
+		$this->setCompletion($day !== null ? json_encode(['day' => $day, 'from' => $from, 'to' => $to], JSON_THROW_ON_ERROR) : null);
 	}
 
 	/**

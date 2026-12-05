@@ -75,6 +75,13 @@ final class SyncState {
 		$this->dailyLinks[$link->getHabiticaId()] = $link;
 	}
 
+	/**
+	 * @return array<string, Link> by the Daily's Habitica ID
+	 */
+	public function dailyLinks(): array {
+		return $this->dailyLinks;
+	}
+
 	public function linkForDaily(string|int $habiticaId): ?Link {
 		return $this->dailyLinks[(string)$habiticaId] ?? null;
 	}

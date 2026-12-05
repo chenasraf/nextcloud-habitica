@@ -38,8 +38,8 @@ class FakeHabiticaClient extends HabiticaClient {
 
 	/** @var array<string, array<string, mixed>> Dailies by ID */
 	public array $dailies = [];
-	/** @var array{timezoneOffset: int, dayStart: int} */
-	public array $daySettings = ['timezoneOffset' => -120, 'dayStart' => 0];
+	/** @var array{timezoneOffset: int, dayStart: int, lastCron: int|null} Reset this morning, at 08:00 local time */
+	public array $daySettings = ['timezoneOffset' => -120, 'dayStart' => 0, 'lastCron' => 1_799_992_800];
 
 	public function listDailies(Credentials $credentials): array {
 		return array_values($this->dailies);

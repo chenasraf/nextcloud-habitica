@@ -190,16 +190,21 @@ class HabiticaClient {
 	}
 
 	/**
-	 * What decides the account's Habitica Day: its time zone and the hour a new day starts.
+	 * What decides the account's Habitica Day: its time zone, the hour a new day starts and when
+	 * Habitica's reset last ran.
 	 *
-	 * @return array{timezoneOffset: int, dayStart: int} The offset in minutes behind UTC, as JavaScript counts it
+	 * @return array{timezoneOffset: int, dayStart: int, lastCron: int|null} The offset in minutes
+	 *                                                                       behind UTC, as JavaScript counts it
 	 * @throws HabiticaException
 	 */
 	public function getDaySettings(Credentials $credentials): array {
-		$preferences = Json::asArray(Json::asArray($this->request($credentials, 'GET', 'user?userFields=preferences.timezoneOffset,preferences.dayStart'))['preferences'] ?? null);
+		$user = Json::asArray($this->request($credentials, 'GET', 'user?userFields=preferences.timezoneOffset,preferences.dayStart,lastCron'));
+		$preferences = Json::asArray($user['preferences'] ?? null);
+		$lastCron = strtotime(Json::stringAt($user, 'lastCron') ?? '');
 		return [
 			'timezoneOffset' => Json::intAt($preferences, 'timezoneOffset') ?? 0,
 			'dayStart' => Json::intAt($preferences, 'dayStart') ?? 0,
+			'lastCron' => $lastCron !== false ? $lastCron : null,
 		];
 	}
 

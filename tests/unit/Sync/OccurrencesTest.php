@@ -123,4 +123,51 @@ class OccurrencesTest extends TestCase {
 		$this->assertStringContainsString("DTSTART;VALUE=DATE:20261207\r\n", $back);
 		$this->assertStringContainsString("DUE;VALUE=DATE:20261209\r\n", $back);
 	}
+
+	private static function calendar(string ...$todos): string {
+		$body = '';
+		foreach ($todos as $todo) {
+			$body .= "BEGIN:VTODO\r\nUID:task-1\r\nDTSTAMP:20261202T100000Z\r\nSUMMARY:Stretch\r\n" . $todo . "END:VTODO\r\n";
+		}
+		return "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n" . $body . "END:VCALENDAR\r\n";
+	}
+
+	private const MASTER = "DTSTART;VALUE=DATE:20261210\r\nDUE;VALUE=DATE:20261210\r\nRRULE:FREQ=DAILY\r\n";
+
+	public static function writeStyles(): array {
+		$before = ['current' => '2026-12-10', 'override' => null, 'done' => false];
+		return [
+			'untouched' => [$before, self::calendar(self::MASTER), false],
+			'moved forward one occurrence (Nextcloud Tasks, tasks.org)' => [$before, self::calendar("DTSTART;VALUE=DATE:20261211\r\nDUE;VALUE=DATE:20261211\r\nRRULE:FREQ=DAILY\r\n"), true],
+			'moved forward several occurrences at once' => [$before, self::calendar("DTSTART;VALUE=DATE:20261213\r\nDUE;VALUE=DATE:20261213\r\nRRULE:FREQ=DAILY\r\n"), true],
+			'moved back' => [$before, self::calendar("DTSTART;VALUE=DATE:20261209\r\nDUE;VALUE=DATE:20261209\r\nRRULE:FREQ=DAILY\r\n"), false],
+			'completed occurrence (jtx Board, Thunderbird)' => [$before, self::calendar(self::MASTER, "RECURRENCE-ID;VALUE=DATE:20261210\r\nDTSTART;VALUE=DATE:20261210\r\nDUE;VALUE=DATE:20261210\r\nSTATUS:COMPLETED\r\nCOMPLETED:20261210T080000Z\r\n"), true],
+			'an occurrence changed but not completed' => [$before, self::calendar(self::MASTER, "RECURRENCE-ID;VALUE=DATE:20261210\r\nDTSTART;VALUE=DATE:20261210\r\nDUE;VALUE=DATE:20261210\r\nSUMMARY:Stretch longer\r\n"), false],
+			'a completed occurrence already seen' => [['current' => '2026-12-10', 'override' => '2026-12-10', 'done' => false], self::calendar(self::MASTER, "RECURRENCE-ID;VALUE=DATE:20261210\r\nSTATUS:COMPLETED\r\n"), false],
+			'a later occurrence completed too' => [['current' => '2026-12-10', 'override' => '2026-12-10', 'done' => false], self::calendar(self::MASTER, "RECURRENCE-ID;VALUE=DATE:20261210\r\nSTATUS:COMPLETED\r\n", "RECURRENCE-ID;VALUE=DATE:20261211\r\nPERCENT-COMPLETE:100\r\n"), true],
+			'whole series completed' => [$before, self::calendar(self::MASTER . "STATUS:COMPLETED\r\nCOMPLETED:20261210T080000Z\r\n"), true],
+			'series completed and already seen' => [['current' => '2026-12-10', 'override' => null, 'done' => true], self::calendar(self::MASTER . "STATUS:COMPLETED\r\n"), false],
+			'never read before' => [null, self::calendar("DTSTART;VALUE=DATE:20261211\r\nDUE;VALUE=DATE:20261211\r\nRRULE:FREQ=DAILY\r\nSTATUS:COMPLETED\r\n"), false],
+		];
+	}
+
+	#[DataProvider('writeStyles')]
+	public function testTellsWhenAClientTickedAnOccurrenceOff(?array $before, string $ics, bool $ticked): void {
+		$this->assertSame($ticked, Occurrences::ticked($before, Occurrences::read($ics, self::tz())));
+	}
+
+	public function testReadsTheLatestCompletedOccurrence(): void {
+		$ics = self::calendar(self::MASTER, "RECURRENCE-ID;VALUE=DATE:20261211\r\nSTATUS:COMPLETED\r\n", "RECURRENCE-ID;VALUE=DATE:20261210\r\nSTATUS:COMPLETED\r\n");
+
+		$this->assertSame(['current' => '2026-12-10', 'override' => '2026-12-11', 'done' => false], Occurrences::read($ics, self::tz()));
+	}
+
+	public function testMovingForwardKeepsCompletedOccurrences(): void {
+		$ics = self::calendar(self::MASTER, "RECURRENCE-ID;VALUE=DATE:20261210\r\nSTATUS:COMPLETED\r\n");
+
+		$moved = Occurrences::moveForward($ics, '2026-12-10', self::tz(), self::now());
+
+		$this->assertNotNull($moved);
+		$this->assertSame(['current' => '2026-12-11', 'override' => '2026-12-10', 'done' => false], Occurrences::read($moved['ics'], self::tz()));
+	}
 }

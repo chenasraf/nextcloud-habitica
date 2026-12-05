@@ -123,11 +123,11 @@ class SyncRunnerTest extends TestCase {
 		$this->backend->createCalendarObject($calendarId, $uid . '.ics', $ics);
 	}
 
-	private function runner(?ILockingProvider $locking = null): SyncRunner {
+	private function runner(?ILockingProvider $locking = null, int $now = self::NOW): SyncRunner {
 		$credentials = $this->createMock(CredentialStore::class);
 		$credentials->method('get')->willReturn(new Credentials('habitica-id', 'secret'));
 		$time = $this->createMock(ITimeFactory::class);
-		$time->method('getTime')->willReturn(self::NOW);
+		$time->method('getTime')->willReturn($now);
 		$pairs = new PairSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), new UserPreferences(Server::get(IConfig::class)), $this->syncedLists, new CreatedTags(Server::get(IConfig::class)), $this->activityLog($time), new ChecklistSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), $time, Server::get(ISecureRandom::class)), $time, Server::get(CharacterService::class));
 		return new SyncRunner(
 			$credentials,
@@ -1139,5 +1139,100 @@ class SyncRunnerTest extends TestCase {
 		$this->assertSame(0, $result->updatedInNextcloud);
 		$this->assertStringContainsString("DUE;VALUE=DATE:20270121\r\n", $this->mineObject());
 		$this->assertSame([], $this->activity());
+	}
+
+	public function testTickingTheTaskInNextcloudScoresItsDaily(): void {
+		$this->linkedEveryDayDaily();
+		// Nextcloud Tasks moves a ticked recurring task on to its next occurrence.
+		$this->editTask($this->calendarId, 'mine', "SUMMARY:Stretch\r\nDTSTART;VALUE=DATE:20270116\r\nDUE;VALUE=DATE:20270116\r\nRRULE:FREQ=DAILY");
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(1, $result->completedInHabitica);
+		$this->assertSame(['up:d1'], $this->habitica->scores);
+		$this->assertTrue($this->habitica->dailies['d1']['completed']);
+		$this->assertSame(['completed: Stretch'], $this->activity());
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270116\r\n", $this->mineObject());
+		$this->assertSame([], $this->habitica->todos);
+	}
+
+	public function testATickInNextcloudScoresOncePerDay(): void {
+		$this->linkedEveryDayDaily();
+		$this->editTask($this->calendarId, 'mine', "SUMMARY:Stretch\r\nDTSTART;VALUE=DATE:20270116\r\nDUE;VALUE=DATE:20270116\r\nRRULE:FREQ=DAILY");
+		$this->runner()->run(self::UID);
+		$this->editTask($this->calendarId, 'mine', "SUMMARY:Stretch\r\nDTSTART;VALUE=DATE:20270117\r\nDUE;VALUE=DATE:20270117\r\nRRULE:FREQ=DAILY");
+
+		$this->runner()->run(self::UID);
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(['up:d1'], $this->habitica->scores);
+		// Habitica's completion doesn't move the task again.
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270117\r\n", $this->mineObject());
+	}
+
+	public function testTickingThreeOverdueOccurrencesScoresOnce(): void {
+		$this->turnOnDailies();
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Stretch\r\nDTSTART;VALUE=DATE:20270112\r\nDUE;VALUE=DATE:20270112\r\nRRULE:FREQ=DAILY");
+		$this->addDaily('d1', 'Stretch', ['frequency' => 'daily']);
+		$this->runner()->run(self::UID);
+		$this->editTask($this->calendarId, 'mine', "SUMMARY:Stretch\r\nDTSTART;VALUE=DATE:20270115\r\nDUE;VALUE=DATE:20270115\r\nRRULE:FREQ=DAILY");
+
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(['up:d1'], $this->habitica->scores);
+	}
+
+	public function testACompletedOccurrenceScoresItsDaily(): void {
+		$this->linkedEveryDayDaily();
+		// jtx Board and Thunderbird complete the one occurrence instead.
+		$ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n"
+			. "BEGIN:VTODO\r\nUID:mine\r\nDTSTAMP:20261202T100000Z\r\nSUMMARY:Stretch\r\nDTSTART;VALUE=DATE:20270115\r\nDUE;VALUE=DATE:20270115\r\nRRULE:FREQ=DAILY\r\nEND:VTODO\r\n"
+			. "BEGIN:VTODO\r\nUID:mine\r\nDTSTAMP:20261202T100000Z\r\nSUMMARY:Stretch\r\nRECURRENCE-ID;VALUE=DATE:20270115\r\nDTSTART;VALUE=DATE:20270115\r\nDUE;VALUE=DATE:20270115\r\nSTATUS:COMPLETED\r\nCOMPLETED:20270115T080000Z\r\nEND:VTODO\r\n"
+			. "END:VCALENDAR\r\n";
+		$this->backend->updateCalendarObject($this->calendarId, 'mine.ics', $ics);
+
+		$this->runner()->run(self::UID);
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(['up:d1'], $this->habitica->scores);
+	}
+
+	public function testACompletedCopyLeftByAClientStaysOutOfHabitica(): void {
+		$this->linkedEveryDayDaily();
+		// OpenTasks moves the task on and keeps a completed copy of the occurrence.
+		$this->editTask($this->calendarId, 'mine', "SUMMARY:Stretch\r\nDTSTART;VALUE=DATE:20270116\r\nDUE;VALUE=DATE:20270116\r\nRRULE:FREQ=DAILY");
+		$this->addTask($this->calendarId, 'copy', "SUMMARY:Stretch\r\nDTSTART;VALUE=DATE:20270115\r\nDUE;VALUE=DATE:20270115\r\nSTATUS:COMPLETED\r\nCOMPLETED:20270115T080000Z");
+
+		$this->runner()->run(self::UID);
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(['up:d1'], $this->habitica->scores);
+		$this->assertSame([], $this->habitica->todos);
+		$this->assertSame([], $this->habitica->completed);
+		$this->assertCount(1, $this->links->findForUser(self::UID));
+	}
+
+	public function testTickedOnBothSidesScoresNothingMore(): void {
+		$this->linkedEveryDayDaily();
+		$this->editTask($this->calendarId, 'mine', "SUMMARY:Stretch\r\nDTSTART;VALUE=DATE:20270116\r\nDUE;VALUE=DATE:20270116\r\nRRULE:FREQ=DAILY");
+		$this->habitica->dailies['d1']['completed'] = true;
+
+		$this->runner()->run(self::UID);
+
+		$this->assertSame([], $this->habitica->scores);
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270116\r\n", $this->mineObject());
+	}
+
+	public function testTheAppsOwnMoveIsNotTakenForATick(): void {
+		$this->linkedEveryDayDaily();
+		$this->habitica->dailies['d1']['completed'] = true;
+		$this->runner()->run(self::UID);
+		// The next Habitica Day: Habitica's reset has cleared the tick.
+		$this->habitica->dailies['d1']['completed'] = false;
+		$this->habitica->daySettings['lastCron'] = 1_799_992_800 + 86400;
+
+		$this->runner(null, self::NOW + 86400)->run(self::UID);
+
+		$this->assertSame([], $this->habitica->scores);
 	}
 }

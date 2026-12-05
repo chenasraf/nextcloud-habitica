@@ -271,6 +271,19 @@ class PairSync {
 	}
 
 	/**
+	 * Tick a Daily off in Habitica and record what it earned.
+	 *
+	 * @throws HabiticaException
+	 */
+	public function scoreDaily(HabiticaClient $habitica, Credentials $credentials, string $uid, string $dailyId, string $title): void {
+		$before = $this->stats($uid, $habitica, $credentials);
+		$after = $habitica->scoreDaily($credentials, $dailyId);
+		$this->stats[$uid] = $after;
+		$this->characters->forget($uid);
+		$this->recordCompletion($uid, $title, $before, $after);
+	}
+
+	/**
 	 * @return array<array-key, mixed>|null
 	 */
 	private function stats(string $uid, HabiticaClient $habitica, Credentials $credentials): ?array {

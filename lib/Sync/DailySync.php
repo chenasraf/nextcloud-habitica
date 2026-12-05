@@ -13,6 +13,7 @@ use OCA\Habitica\Db\LinkMapper;
 use OCA\Habitica\Habitica\Credentials;
 use OCA\Habitica\Habitica\HabiticaClient;
 use OCA\Habitica\Habitica\HabiticaException;
+use OCA\Habitica\Habitica\InvalidCredentialsException;
 use OCA\Habitica\Service\ActivityLog;
 use OCA\Habitica\Service\UserPreferences;
 use OCA\Habitica\Tasks\NextcloudTask;
@@ -24,7 +25,7 @@ use Psr\Log\LoggerInterface;
 
 /**
  * The Dailies part of a sync pass: links Dailies to same-titled Recurring Tasks, gives every other
- * Daily a Recurring Task of its own, and moves a Recurring Task forward when its Daily is ticked.
+ * Daily a Recurring Task of its own, and keeps each pair in step as either side is ticked off.
  */
 class DailySync {
 	public function __construct(
@@ -69,7 +70,9 @@ class DailySync {
 				continue;
 			}
 			try {
-				$this->completion($uid, $link, $task, $daily, $tickDay, $tz, $now, $result);
+				$this->completion($uid, $habitica, $credentials, $link, $task, $daily, $tickDay, $tz, $now, $result);
+			} catch (InvalidCredentialsException $e) {
+				throw $e;
 			} catch (\Exception $e) {
 				$this->logger->warning('Could not bring a recurring task in step with its Daily', ['uid' => $uid, 'exception' => $e]);
 				$result->fail($task->fields->title . ': ' . $e->getMessage());
@@ -79,6 +82,7 @@ class DailySync {
 		foreach ($plan->matches as $match) {
 			$task = $match['task'];
 			$link = $this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, $match['dailyId'], $task->fields, null, Link::TYPE_DAILY);
+			$this->remember($link, $this->taskLists->taskData($task->calendarId, $task->objectUri), $tz);
 			$state->addDailyLink($link);
 			$result->linked++;
 		}
@@ -98,55 +102,86 @@ class DailySync {
 			$fields = new TaskFields($read->title, $read->notes, false, $day, [], $read->difficulty, $read->categories);
 			$taskUid = $this->random->generate(32, ISecureRandom::CHAR_LOWER . ISecureRandom::CHAR_DIGITS);
 			$objectUri = $taskUid . '.ics';
+			$ics = TaskMapper::newRecurringVTodo($fields, $taskUid, $now, $schedule->repeatRule(), $day, $tz, $difficulty);
 			try {
-				$this->taskLists->createTask($list->getCalendarId(), $objectUri, TaskMapper::newRecurringVTodo($fields, $taskUid, $now, $schedule->repeatRule(), $day, $tz, $difficulty));
+				$this->taskLists->createTask($list->getCalendarId(), $objectUri, $ics);
 			} catch (\Exception $e) {
 				$this->logger->warning('Could not create a recurring task for a Habitica Daily', ['uid' => $uid, 'exception' => $e]);
 				$result->fail($fields->title . ': ' . $e->getMessage());
 				continue;
 			}
-			$state->addDailyLink($this->pairs->link($uid, $list->getCalendarId(), $objectUri, $taskUid, $dailyId, $fields, null, Link::TYPE_DAILY));
+			$link = $this->pairs->link($uid, $list->getCalendarId(), $objectUri, $taskUid, $dailyId, $fields, null, Link::TYPE_DAILY);
+			$this->remember($link, $ics, $tz);
+			$state->addDailyLink($link);
 			$result->createdInNextcloud++;
 			$this->activity->record($uid, Activity::ADDED_FROM_HABITICA, $fields->title);
 		}
 	}
 
 	/**
-	 * A Daily ticked in Habitica moves its task to the next occurrence; un-ticking it on the same
-	 * Habitica Day moves it back, unless the task has moved since.
-	 *
-	 * @param array<array-key, mixed> $daily
-	 * @throws \RuntimeException The task could not be read back for updating
+	 * Note how a newly linked task looks, so a later sync can tell when a client ticks it off.
 	 */
-	private function completion(string $uid, Link $link, NextcloudTask $task, array $daily, string $tickDay, \DateTimeZone $tz, \DateTimeImmutable $now, SyncResult $result): void {
-		$completed = ($daily['completed'] ?? false) === true;
-		$last = $link->dailyCompletion();
-		$doneToday = $last !== null && $last['day'] === $tickDay;
-		if ($completed === $doneToday) {
+	private function remember(Link $link, ?string $ics, \DateTimeZone $tz): void {
+		if ($ics === null) {
 			return;
 		}
+		$link->setDailyState(['day' => null, 'from' => null, 'to' => null, 'seen' => Occurrences::read($ics, $tz)]);
+		$this->links->update($link);
+	}
 
+	/**
+	 * Bring one Daily and its task in step on completion. A task a client ticked off scores its
+	 * Daily, at most once per Habitica Day. A Daily ticked in Habitica moves its task to the next
+	 * occurrence; un-ticking it on the same Habitica Day moves it back, unless the task has moved since.
+	 *
+	 * @param array<array-key, mixed> $daily
+	 * @throws HabiticaException
+	 * @throws \RuntimeException The task could not be read back for updating
+	 */
+	private function completion(string $uid, HabiticaClient $habitica, Credentials $credentials, Link $link, NextcloudTask $task, array $daily, string $tickDay, \DateTimeZone $tz, \DateTimeImmutable $now, SyncResult $result): void {
+		$state = $link->dailyState();
+		$stored = $link->getCompletion();
+		$completed = ($daily['completed'] ?? false) === true;
+		$doneToday = $state['day'] === $tickDay;
 		$ics = $this->taskLists->taskData($task->calendarId, $task->objectUri) ?? throw new \RuntimeException('The task could not be read');
-		if ($completed) {
-			$current = Occurrences::currentDay($ics, $tz);
+		$reading = Occurrences::read($ics, $tz);
+
+		if (Occurrences::ticked($state['seen'], $reading)) {
+			if (!$doneToday) {
+				// Ticked on both sides since the last sync: Habitica already has it.
+				if (!$completed) {
+					$this->pairs->scoreDaily($habitica, $credentials, $uid, (string)$link->getHabiticaId(), $task->fields->title);
+					$result->completedInHabitica++;
+				}
+				$state = ['day' => $tickDay, 'from' => null, 'to' => null, 'seen' => $state['seen']];
+			}
+		} elseif ($completed && !$doneToday) {
 			// A task already showing a later occurrence has nothing left to complete.
-			$moved = $current !== null && $current <= $tickDay ? Occurrences::moveForward($ics, $tickDay, $tz, $now) : null;
+			$moved = $reading['current'] !== null && $reading['current'] <= $tickDay ? Occurrences::moveForward($ics, $tickDay, $tz, $now) : null;
 			if ($moved !== null) {
 				$this->taskLists->updateTask($task->calendarId, $task->objectUri, $moved['ics']);
 				$result->updatedInNextcloud++;
 				$this->activity->record($uid, Activity::COMPLETED, $task->fields->title);
+				$reading = Occurrences::read($moved['ics'], $tz);
 			}
-			$link->setDailyCompletion($tickDay, $moved['from'] ?? null, $moved['to'] ?? null);
-		} else {
-			if ($last !== null && $last['from'] !== null && Occurrences::currentDay($ics, $tz) === $last['to']) {
-				$restored = Occurrences::moveTo($ics, $last['from'], $tz, $now) ?? throw new \RuntimeException('The task could not be read');
+			$state = ['day' => $tickDay, 'from' => $moved['from'] ?? null, 'to' => $moved['to'] ?? null, 'seen' => $state['seen']];
+		} elseif (!$completed && $doneToday) {
+			if ($state['from'] !== null && $reading['current'] === $state['to']) {
+				$restored = Occurrences::moveTo($ics, $state['from'], $tz, $now) ?? throw new \RuntimeException('The task could not be read');
 				$this->taskLists->updateTask($task->calendarId, $task->objectUri, $restored);
 				$result->updatedInNextcloud++;
+				$reading = Occurrences::read($restored, $tz);
 			}
-			$link->setDailyCompletion(null);
+			$state = ['day' => null, 'from' => null, 'to' => null, 'seen' => $state['seen']];
 		}
-		$link->setSyncedAt($this->timeFactory->getTime());
-		$this->links->update($link);
+
+		// What the task looks like now, the app's own moves included, so they aren't taken for ticks.
+		$state['seen'] = $reading;
+		$link->setDailyState($state);
+		if ($link->getCompletion() !== $stored) {
+			$link->setSyncedAt($this->timeFactory->getTime());
+			$this->links->update($link);
+		}
 	}
 
 	/**

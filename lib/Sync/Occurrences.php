@@ -35,6 +35,50 @@ final class Occurrences {
 	}
 
 	/**
+	 * What a client's ticks leave in the Task, whichever way the client records them: the current
+	 * occurrence (moved forward by Nextcloud Tasks, tasks.org and OpenTasks), the latest occurrence
+	 * completed on its own (jtx Board, Thunderbird) and whether the whole series is completed.
+	 *
+	 * @return array{current: string|null, override: string|null, done: bool}
+	 */
+	public static function read(string $ics, \DateTimeZone $tz): array {
+		[$calendar, $todo] = self::parse($ics) ?? [null, null];
+		if ($calendar === null || $todo === null) {
+			return ['current' => null, 'override' => null, 'done' => false];
+		}
+		$override = null;
+		/** @psalm-suppress MixedAssignment sabre types select() as a plain array */
+		foreach ($calendar->select('VTODO') as $component) {
+			$recurrenceId = $component instanceof VTodo ? self::property($component, 'RECURRENCE-ID') : null;
+			if ($component instanceof VTodo && $recurrenceId !== null && self::isCompleted($component)) {
+				$day = self::day($recurrenceId, $tz);
+				$override = $override === null || $day > $override ? $day : $override;
+			}
+		}
+		$current = self::current($todo);
+		return [
+			'current' => $current !== null ? self::day($current, $tz) : null,
+			'override' => $override,
+			'done' => self::isCompleted($todo),
+		];
+	}
+
+	/**
+	 * Whether a client ticked an occurrence off between two readings of the Task.
+	 *
+	 * @param array{current: string|null, override: string|null, done: bool}|null $before Null when the Task was never read
+	 * @param array{current: string|null, override: string|null, done: bool} $now
+	 */
+	public static function ticked(?array $before, array $now): bool {
+		if ($before === null) {
+			return false;
+		}
+		return ($before['current'] !== null && $now['current'] !== null && $now['current'] > $before['current'])
+			|| ($now['override'] !== null && ($before['override'] === null || $now['override'] > $before['override']))
+			|| ($now['done'] && !$before['done']);
+	}
+
+	/**
 	 * Move the Task to its first occurrence due after $after, open again.
 	 *
 	 * @param string $after A day as "YYYY-MM-DD"
@@ -99,6 +143,12 @@ final class Occurrences {
 		self::shift($todo, self::daysBetween(self::day($current, $tz), $day), $tz);
 		self::reopen($todo, $now);
 		return $calendar->serialize();
+	}
+
+	private static function isCompleted(VTodo $todo): bool {
+		$status = isset($todo->STATUS) ? strtoupper((string)$todo->STATUS) : '';
+		$percent = isset($todo->{'PERCENT-COMPLETE'}) ? (int)(string)$todo->{'PERCENT-COMPLETE'} : 0;
+		return $status === 'COMPLETED' || isset($todo->COMPLETED) || $percent >= 100;
 	}
 
 	private static function current(VTodo $todo): ?DateTimeProperty {

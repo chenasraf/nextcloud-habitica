@@ -326,6 +326,16 @@ class HabiticaClient {
 	}
 
 	/**
+	 * Tick a Daily off for the current Habitica Day.
+	 *
+	 * @return array<array-key, mixed> The score result: the stat changes and what was dropped
+	 * @throws HabiticaException
+	 */
+	public function scoreDaily(Credentials $credentials, string $dailyId): array {
+		return Json::asArray($this->request($credentials, 'POST', 'tasks/' . rawurlencode($dailyId) . '/score/up', []));
+	}
+
+	/**
 	 * @param array<string, mixed> $todo
 	 * @return array<array-key, mixed> The created To-Do
 	 * @throws HabiticaException

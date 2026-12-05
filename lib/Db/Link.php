@@ -55,7 +55,7 @@ class Link extends Entity {
 	protected ?string $appReminder = null;
 	/** For a Checklist Item, the Habitica ID of its To-Do */
 	protected ?string $parentId = null;
-	/** For a Daily, the last Habitica Day it was completed for and how that moved its task */
+	/** For a Daily, see {@see dailyState()} */
 	protected ?string $completion = null;
 	protected int $syncedAt = 0;
 	protected int $createdAt = 0;
@@ -75,20 +75,42 @@ class Link extends Entity {
 	}
 
 	/**
-	 * @return array{day: string, from: string|null, to: string|null}|null The Habitica Day the Daily
-	 *                                                                     was last completed for, and the days its task's occurrence moved from and to
+	 * Where a Daily Link's pair stands: the Habitica Day the Daily was last completed for, the days
+	 * that completion moved the task's occurrence from and to, and the task's occurrences as last
+	 * seen, so a later sync can tell a client ticked one off.
+	 *
+	 * @return array{day: string|null, from: string|null, to: string|null, seen: array{current: string|null, override: string|null, done: bool}|null}
 	 */
-	public function dailyCompletion(): ?array {
+	public function dailyState(): array {
 		$decoded = Json::asArray(json_decode($this->completion ?? '', true));
-		$day = Json::stringAt($decoded, 'day');
-		if ($day === null) {
-			return null;
-		}
-		return ['day' => $day, 'from' => Json::stringAt($decoded, 'from'), 'to' => Json::stringAt($decoded, 'to')];
+		return [
+			'day' => Json::stringAt($decoded, 'day'),
+			'from' => Json::stringAt($decoded, 'from'),
+			'to' => Json::stringAt($decoded, 'to'),
+			'seen' => isset($decoded['seen']) ? [
+				'current' => Json::stringAt($decoded, 'cur'),
+				'override' => Json::stringAt($decoded, 'over'),
+				'done' => ($decoded['done'] ?? false) === true,
+			] : null,
+		];
 	}
 
-	public function setDailyCompletion(?string $day, ?string $from = null, ?string $to = null): void {
-		$this->setCompletion($day !== null ? json_encode(['day' => $day, 'from' => $from, 'to' => $to], JSON_THROW_ON_ERROR) : null);
+	/**
+	 * @param array{day: string|null, from: string|null, to: string|null, seen: array{current: string|null, override: string|null, done: bool}|null} $state
+	 */
+	public function setDailyState(array $state): void {
+		$seen = $state['seen'];
+		// Compact keys: the column holds 128 characters.
+		$stored = array_filter([
+			'day' => $state['day'],
+			'from' => $state['from'],
+			'to' => $state['to'],
+			'seen' => $seen !== null ? true : null,
+			'cur' => $seen['current'] ?? null,
+			'over' => $seen['override'] ?? null,
+			'done' => $seen !== null && $seen['done'] ? true : null,
+		], fn (mixed $value): bool => $value !== null);
+		$this->setCompletion($stored !== [] ? json_encode($stored, JSON_THROW_ON_ERROR) : null);
 	}
 
 	/**

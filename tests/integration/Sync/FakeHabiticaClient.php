@@ -125,6 +125,14 @@ class FakeHabiticaClient extends HabiticaClient {
 		return ['delta' => $sign] + $this->stats;
 	}
 
+	public function scoreDaily(Credentials $credentials, string $dailyId): array {
+		$this->scores[] = 'up:' . $dailyId;
+		$this->dailies[$dailyId]['completed'] = true;
+		$this->stats['exp'] += 7.5;
+		$this->stats['gp'] += 1.5;
+		return ['delta' => 1] + $this->stats;
+	}
+
 	/** @var list<string> */
 	public array $checklistCalls = [];
 

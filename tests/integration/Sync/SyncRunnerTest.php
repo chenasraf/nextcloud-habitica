@@ -758,7 +758,8 @@ class SyncRunnerTest extends TestCase {
 		$this->runner()->run(self::UID);
 
 		$id = $this->onlyTodoId();
-		$this->assertSame(['[ ] Milk', '[x] Eggs'], $this->checklist($id));
+		// The task list returns Subtasks in no particular order, and the checklist follows it.
+		$this->assertEqualsCanonicalizing(['[ ] Milk', '[x] Eggs'], $this->checklist($id));
 		$this->runner()->run(self::UID);
 		$this->assertCount(2, $this->checklist($id), 'settled');
 	}

@@ -1,5 +1,36 @@
 # Changelog
 
+## [1.1.0](https://github.com/chenasraf/nextcloud-habitica/compare/v1.0.0...v1.1.0) (2026-12-06)
+
+
+### Features
+
+* **app:** add navigation with dashboard, sync and settings pages ([dab2672](https://github.com/chenasraf/nextcloud-habitica/commit/dab267263ec740ef1408afd78a2222e6c52514e9))
+* **app:** guide new users through connecting and their first sync ([56707b4](https://github.com/chenasraf/nextcloud-habitica/commit/56707b4e9d2d211e94c585dd5176b40bd8a88788))
+* **dashboard:** show recent webhook deliveries and check the webhook on demand ([d086df0](https://github.com/chenasraf/nextcloud-habitica/commit/d086df08fdd4bb3e62fa81fc77cbc5ee024f67aa))
+* **dashboard:** show your character's strength, intelligence, constitution and perception ([7518924](https://github.com/chenasraf/nextcloud-habitica/commit/75189249878105738afc4f93a5f28e02096592df))
+* **dashboard:** show your Habitica avatar ([1596005](https://github.com/chenasraf/nextcloud-habitica/commit/15960052366305792fb9a191cafa1893eaad906d))
+* **dashboard:** show your Habitica character, stats and party quest ([d10d486](https://github.com/chenasraf/nextcloud-habitica/commit/d10d486f4f029d1d452c2bdeb94765d242902553))
+* **sync:** adding or removing a repeat swaps the task between a To-Do and a Daily ([f798334](https://github.com/chenasraf/nextcloud-habitica/commit/f798334e54bc89d8c702cdf5186bc2d9662ce126))
+* **sync:** completing a Daily in Habitica moves its task to the next occurrence ([1771932](https://github.com/chenasraf/nextcloud-habitica/commit/1771932a9662fbcc5a85ecc746ab69ac2adeab2a))
+* **sync:** deleting or moving a Daily or its recurring task updates the other side ([abbe47d](https://github.com/chenasraf/nextcloud-habitica/commit/abbe47dbb14676958e63fa9c5065d16fc27520d7))
+* **sync:** move missed Dailies to their next occurrence and note them on the dashboard ([f59d1d5](https://github.com/chenasraf/nextcloud-habitica/commit/f59d1d5bf22d3006d96a087f3e2a5bd01bd150a4))
+* **sync:** reset links and pair tasks again after a review ([9a06828](https://github.com/chenasraf/nextcloud-habitica/commit/9a06828cedd8a0b4dccd025a6752bb5f940faa93))
+* **sync:** show your Habitica Dailies as recurring tasks in Nextcloud ([d933a4d](https://github.com/chenasraf/nextcloud-habitica/commit/d933a4d523485b03acc6609f7fb6219a54b035e1))
+* **sync:** stop a Daily being due when its recurring task's series ends ([7763472](https://github.com/chenasraf/nextcloud-habitica/commit/77634727bc9362b8b1093a851c09ddc7ae3430be))
+* **sync:** sync Daily checklists with subtasks and start them fresh each day ([b7c6894](https://github.com/chenasraf/nextcloud-habitica/commit/b7c6894458572aa130bf141cdec315bda2018221))
+* **sync:** sync reminders between Dailies and recurring tasks ([543697f](https://github.com/chenasraf/nextcloud-habitica/commit/543697f104efc115914f5b527ebcf1eeb07bb353))
+* **sync:** ticking a recurring task in Nextcloud scores its Daily in Habitica ([d39ff76](https://github.com/chenasraf/nextcloud-habitica/commit/d39ff762117cf97956efb710c8871f3f9257d5fe))
+* **sync:** turn recurring tasks in Nextcloud into Habitica Dailies ([f7f73ec](https://github.com/chenasraf/nextcloud-habitica/commit/f7f73ecb66d88822d5a50fcb3b7e5cce5d38d78d))
+
+
+### Bug Fixes
+
+* **app:** show quotes and ampersands in activity and names as they are ([6657ec0](https://github.com/chenasraf/nextcloud-habitica/commit/6657ec08445f67439c634140fb8cb94d3476d197))
+* **sync:** a Daily ticked before your Habitica day starts counts for the new day ([745b245](https://github.com/chenasraf/nextcloud-habitica/commit/745b2451fa60cf5a1580596e04666efc337480c9))
+* **sync:** never lose a task edit when pushing it to Habitica fails ([0e0f2dd](https://github.com/chenasraf/nextcloud-habitica/commit/0e0f2dd1aa73defe20e099caef536c763127c414))
+* **sync:** swapping a task between a To-Do and a Daily keeps its alias and checklist ([a466cdf](https://github.com/chenasraf/nextcloud-habitica/commit/a466cdf89963fed035a21bc1c68c84e7d556c8d4))
+
 ## 1.0.0 (2026-12-03)
 
 

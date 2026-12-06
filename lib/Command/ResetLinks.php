@@ -60,7 +60,7 @@ class ResetLinks extends Command {
 			$output->writeln('<error>A sync is running for ' . $uid . '; try again in a moment.</error>');
 			return 1;
 		}
-		$output->writeln('<info>Removed ' . $removed . ' link(s).</info> ' . $uid . ' can review how their tasks pair again on the Habitica dashboard.');
+		$output->writeln('<info>Removed ' . $removed . ' link(s).</info> ' . $uid . ' can review how their tasks pair again on the Sync page of Habitica Sync.');
 		return 0;
 	}
 }

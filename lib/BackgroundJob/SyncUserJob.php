@@ -38,7 +38,7 @@ class SyncUserJob extends QueuedJob {
 		try {
 			$this->runner->run($uid);
 		} catch (\Exception $e) {
-			// Recorded by SyncRunner for the dashboard; Reconcile tries again later.
+			// Recorded by SyncRunner for the Sync page; Reconcile tries again later.
 			$this->logger->info('Queued Habitica sync failed', ['uid' => $uid, 'exception' => $e]);
 		}
 	}

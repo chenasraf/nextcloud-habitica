@@ -1,5 +1,5 @@
 <template>
-  <div id="habitica-content">
+  <div id="habitica-content" class="settings-page">
     <NcSettingsSection :name="strings.accountTitle">
       <NcLoadingIcon v-if="loading" :size="32" />
 
@@ -78,7 +78,7 @@ import SyncedLists from '@/components/SyncedLists.vue'
 import SyncPreferences from '@/components/SyncPreferences.vue'
 
 export default {
-  name: 'HabiticaSettings',
+  name: 'SettingsView',
   components: {
     SyncedLists,
     SyncPreferences,
@@ -231,6 +231,14 @@ export default {
 </script>
 
 <style scoped lang="scss">
+.settings-page {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 880px;
+  margin-inline: auto;
+  padding: 8px 24px 24px;
+}
+
 #habitica-content {
   h2:first-child {
     margin-top: 0;

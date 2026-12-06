@@ -30,7 +30,7 @@ makers of Habitica.
   right list, and retagging it in Habitica moves the task.
 - **A first-sync review.** Before anything is written, see which tasks and To-Dos will be matched up
   by title and what will be created on each side.
-- **Recent activity** on the dashboard: what was added, removed or moved, and the XP and gold each
+- **Recent activity** on the Sync page: what was added, removed or moved, and the XP and gold each
   completed task earned — level-ups included.
 - **Your rules for difficulty.** Choose how Nextcloud priorities translate to Habitica difficulty
   and back.
@@ -53,18 +53,19 @@ The app requires:
 
 ## Getting started
 
-1. Open **Personal settings → Habitica Sync**.
+1. Open **Habitica Sync** from the navigation bar and go to **Settings** at the bottom of its
+   sidebar.
 2. In Habitica, open **Settings → Site Data** (_API_ on older layouts) and copy your **User ID** and
    **API Token**. Paste them into the settings page and click **Connect**.
 3. Under **Task lists**, switch on the lists you want to sync, or click **Create a Habitica task
    list** to start a fresh one. Mark one of them as **Default**: To-Dos created in Habitica without
    a list tag go there.
-4. Open **Habitica Sync** from the navigation bar. Click **Review the first sync** to see what will
-   be matched and created, then **Start syncing**.
+4. Open the **Sync** page. Click **Review the first sync** to see what will be matched and created,
+   then **Start syncing**.
 
 ![Habitica Sync settings in Nextcloud](screenshots/settings.png)
 
-From then on, sync runs by itself. **Sync now** on the dashboard runs it on demand.
+From then on, sync runs by itself. **Sync now** on the Sync page runs it on demand.
 
 Disconnecting your account in the settings stops sync and removes the webhook the app registered.
 Your tasks and To-Dos stay as they are on both sides.
@@ -108,7 +109,7 @@ task lists.
   account and visits accounts one after another: on a server with many connected accounts, each one
   is visited less often.
 
-The dashboard shows which of these applies to you.
+The Sync page shows which of these applies to you.
 
 ## Limitations
 

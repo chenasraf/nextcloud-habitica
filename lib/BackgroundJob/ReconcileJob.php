@@ -119,7 +119,7 @@ class ReconcileJob extends TimedJob {
 		} catch (NotConnectedException) {
 			// Lists outlive a credential that could not be read; nothing to sync until reconnected.
 		} catch (\Exception $e) {
-			// SyncRunner records the failure for the dashboard; one user's failure must not
+			// SyncRunner records the failure for the Sync page; one user's failure must not
 			// stop everyone else's sync.
 			$this->logger->info('Habitica reconcile failed for a user', ['uid' => $uid, 'exception' => $e]);
 		}

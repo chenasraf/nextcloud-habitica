@@ -65,10 +65,6 @@ Changes made in Nextcloud reach Habitica right away. Changes made in Habitica ar
 		<command>OCA\Habitica\Command\RepairSchema</command>
 		<command>OCA\Habitica\Command\ResetLinks</command>
 	</commands>
-	<settings>
-		<personal>OCA\Habitica\Settings\UserSettings</personal>
-		<personal-section>OCA\Habitica\Sections\UserSettings</personal-section>
-	</settings>
 	<navigations>
 		<navigation role="all">
 			<name>Habitica Sync</name>

@@ -1,3 +1,5 @@
+import { createMemoryHistory, createRouter } from 'vue-router'
+
 /**
  * Test utilities and mock factories for Nextcloud dependencies.
  *
@@ -77,4 +79,22 @@ export function createIconMock(name: string, className?: string) {
       props: ['size'],
     },
   }
+}
+
+/**
+ * A router with the app's named pages, for mounting components that link to them.
+ *
+ * @example
+ * mount(SyncView, { global: { plugins: [testRouter()] } })
+ */
+export function testRouter() {
+  const page = { template: '<div />' }
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', name: 'dashboard', component: page },
+      { path: '/sync', name: 'sync', component: page },
+      { path: '/settings', name: 'settings', component: page },
+    ],
+  })
 }

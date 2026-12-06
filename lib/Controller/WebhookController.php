@@ -66,7 +66,7 @@ final class WebhookController extends Controller {
 			$delivery->setOutcome($result->ran ? Delivery::SYNCED : Delivery::BUSY);
 			$delivery->setError($result->errors !== [] ? mb_substr($result->errors[0], 0, 255) : null);
 		} catch (\Exception $e) {
-			// The failure is recorded for the user's dashboard; Habitica only needs to know the call
+			// The failure is recorded for the user's Sync page; Habitica only needs to know the call
 			// arrived, or it counts this server as failing.
 			$this->logger->info('Sync after a Habitica webhook failed', ['uid' => $uid, 'exception' => $e]);
 			$delivery->setOutcome(Delivery::FAILED);

@@ -13,7 +13,7 @@ use OCP\AppFramework\Utility\ITimeFactory;
 use Psr\Log\LoggerInterface;
 
 /**
- * What sync did, for the user's dashboard. Recording never fails a sync.
+ * What sync did, for the user's Sync page. Recording never fails a sync.
  */
 class ActivityLog {
 	public const RETENTION_SECONDS = 30 * 24 * 60 * 60;

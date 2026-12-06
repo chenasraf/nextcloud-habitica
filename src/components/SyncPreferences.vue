@@ -174,7 +174,7 @@ export default defineComponent({
         noteMissed: t('habitica', 'Show missed Dailies in recent activity'),
         noteMissedHelp: t(
           'habitica',
-          'Add an entry to the activity list on the dashboard for each Daily Habitica counts as missed.',
+          'Add an entry to the recent activity on the Sync page for each Daily Habitica counts as missed.',
         ),
         dueTimeReminder: t('habitica', 'Remind me in Habitica at the due time'),
         dueTimeReminderHelp: t(

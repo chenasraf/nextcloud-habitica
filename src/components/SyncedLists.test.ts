@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { nextcloudL10nMock } from '@/test-utils'
+import { nextcloudL10nMock, testRouter } from '@/test-utils'
 import SyncedLists, { type TaskList } from './SyncedLists.vue'
 
 vi.mock('@nextcloud/l10n', () => nextcloudL10nMock)
@@ -15,7 +15,7 @@ function list(id: number, name: string, synced = false, isDefault = false): Task
 
 async function mountWith(lists: TaskList[]) {
   ocs.get.mockResolvedValue({ data: { lists: lists } })
-  const wrapper = mount(SyncedLists)
+  const wrapper = mount(SyncedLists, { global: { plugins: [testRouter()] } })
   await flushPromises()
   return wrapper
 }

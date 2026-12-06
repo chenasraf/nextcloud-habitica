@@ -62,7 +62,7 @@
         <NcNoteCard v-if="resetDone" type="success" class="mt-12">
           <p>
             {{ strings.resetDone }}
-            <a :href="dashboardUrl">{{ strings.openDashboard }}</a>
+            <router-link :to="{ name: 'sync' }">{{ strings.openDashboard }}</router-link>
           </p>
         </NcNoteCard>
       </template>
@@ -88,7 +88,6 @@ import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import { t } from '@nextcloud/l10n'
-import { generateUrl } from '@nextcloud/router'
 
 import { ocs } from '@/axios'
 
@@ -118,7 +117,6 @@ export default defineComponent({
       error: '',
       confirmingReset: false,
       resetDone: false,
-      dashboardUrl: generateUrl('/apps/habitica'),
       strings: {
         intro: t(
           'habitica',
@@ -145,14 +143,14 @@ export default defineComponent({
         reset: t('habitica', 'Reset links'),
         resetConfirm: t(
           'habitica',
-          'Forget how every task pairs with Habitica? Nothing is deleted on either side, and nothing syncs until you review how they will pair again on the dashboard.',
+          'Forget how every task pairs with Habitica? Nothing is deleted on either side, and nothing syncs until you review how they will pair again on the Sync page.',
         ),
         cancel: t('habitica', 'Cancel'),
         resetDone: t(
           'habitica',
           'Links reset. Review how your tasks will pair again before syncing resumes.',
         ),
-        openDashboard: t('habitica', 'Open the dashboard'),
+        openDashboard: t('habitica', 'Review on the Sync page'),
         resetErr: t('habitica', 'Could not reset the links.'),
       },
     }

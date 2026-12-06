@@ -6,7 +6,7 @@ import SyncedLists, { type TaskList } from './SyncedLists.vue'
 
 vi.mock('@nextcloud/l10n', () => nextcloudL10nMock)
 
-const ocs = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn() }))
+const ocs = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn(), delete: vi.fn() }))
 vi.mock('@/axios', () => ({ ocs }))
 
 function list(id: number, name: string, synced = false, isDefault = false): TaskList {
@@ -103,5 +103,31 @@ describe('SyncedLists', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('Connect your Habitica account first.')
+  })
+
+  it('resets links only once confirmed', async () => {
+    const wrapper = await mountWith([list(1, 'Personal', true, true)])
+    expect(wrapper.text()).toContain('Reset links')
+    expect(ocs.delete).not.toHaveBeenCalled()
+    ocs.delete.mockResolvedValue({ data: { removed: 3 } })
+
+    const buttons = (wrapper.vm as unknown as { resetButtons: { callback: () => void }[] })
+      .resetButtons
+    buttons[1].callback()
+    await flushPromises()
+
+    expect(ocs.delete).toHaveBeenCalledWith('/links')
+    expect(wrapper.text()).toContain('Links reset.')
+  })
+
+  it('leaves links alone when the reset is cancelled', async () => {
+    const wrapper = await mountWith([list(1, 'Personal', true, true)])
+
+    ;(
+      wrapper.vm as unknown as { resetButtons: { callback: () => void }[] }
+    ).resetButtons[0].callback()
+    await flushPromises()
+
+    expect(ocs.delete).not.toHaveBeenCalled()
   })
 })

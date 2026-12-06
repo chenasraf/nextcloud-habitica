@@ -51,6 +51,7 @@ export const nextcloudL10nMock = {
   getCanonicalLocale: () => 'en',
   formatRelativeTime: () => 'a moment ago',
   getLanguage: () => 'en',
+  isRTL: () => false,
 }
 
 /**

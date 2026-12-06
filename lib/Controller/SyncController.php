@@ -132,6 +132,25 @@ final class SyncController extends OCSController {
 	}
 
 	/**
+	 * Forget how the current user's tasks pair with Habitica, so they pair again after the First Sync review
+	 *
+	 * @return DataResponse<Http::STATUS_OK, array{removed: int, status: HabiticaStatus}, array{}>
+	 * @throws OCSException A sync is running
+	 *
+	 * 200: Links removed; every task list awaits its First Sync review
+	 */
+	#[ApiRoute(verb: 'DELETE', url: '/api/links')]
+	#[NoAdminRequired]
+	public function resetLinks(): DataResponse {
+		$uid = $this->requireUser();
+		$removed = $this->runner->resetLinks($uid);
+		if ($removed === null) {
+			throw new OCSException($this->l10n->t('A sync is running. Please try again in a moment.'), Http::STATUS_CONFLICT);
+		}
+		return new DataResponse(['removed' => $removed, 'status' => $this->currentStatus()]);
+	}
+
+	/**
 	 * @template T
 	 * @param callable(): T $action
 	 * @return T

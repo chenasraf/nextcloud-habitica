@@ -94,6 +94,33 @@ class SyncRunner {
 	}
 
 	/**
+	 * Forget how the user's tasks pair with Habitica, without touching either side, and put every
+	 * Synced List back to awaiting its First Sync. Its review then shows how they will pair again,
+	 * and nothing syncs until the user confirms it; items the app made find their tasks by alias.
+	 *
+	 * @return int|null How many Links were removed, or null while a sync is running
+	 */
+	public function resetLinks(string $uid): ?int {
+		$lockPath = 'habitica/sync/' . $uid;
+		try {
+			$this->locking->acquireLock($lockPath, ILockingProvider::LOCK_EXCLUSIVE, 'Habitica sync for ' . $uid);
+		} catch (LockedException) {
+			return null;
+		}
+		try {
+			$removed = count($this->links->findForUser($uid));
+			$this->links->deleteForUser($uid);
+			foreach ($this->syncedLists->findForUser($uid) as $list) {
+				$list->setFirstSyncedAt(null);
+				$this->syncedLists->update($list);
+			}
+			return $removed;
+		} finally {
+			$this->locking->releaseLock($lockPath, ILockingProvider::LOCK_EXCLUSIVE);
+		}
+	}
+
+	/**
 	 * Remove the Habitica tags the app created for Categories that no To-Do uses any more.
 	 *
 	 * @return int How many were removed

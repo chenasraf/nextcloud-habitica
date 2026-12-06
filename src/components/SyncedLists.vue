@@ -47,6 +47,31 @@
       >
         {{ strings.create }}
       </NcButton>
+
+      <template v-if="hasSynced">
+        <h3>{{ strings.resetTitle }}</h3>
+        <p class="muted">{{ strings.resetHelp }}</p>
+        <NcButton
+          variant="secondary"
+          class="mt-8"
+          :disabled="saving"
+          @click="confirmingReset = true"
+        >
+          {{ strings.reset }}
+        </NcButton>
+        <NcNoteCard v-if="resetDone" type="success" class="mt-12">
+          <p>
+            {{ strings.resetDone }}
+            <a :href="dashboardUrl">{{ strings.openDashboard }}</a>
+          </p>
+        </NcNoteCard>
+      </template>
+      <NcDialog
+        v-model:open="confirmingReset"
+        :name="strings.resetTitle"
+        :message="strings.resetConfirm"
+        :buttons="resetButtons"
+      />
     </template>
 
     <NcNoteCard v-if="error" type="error" class="mt-12">
@@ -59,9 +84,11 @@
 import { defineComponent } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
+import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import { t } from '@nextcloud/l10n'
+import { generateUrl } from '@nextcloud/router'
 
 import { ocs } from '@/axios'
 
@@ -82,13 +109,16 @@ function errorMessage(e: unknown, fallback: string): string {
 
 export default defineComponent({
   name: 'SyncedLists',
-  components: { NcButton, NcCheckboxRadioSwitch, NcLoadingIcon, NcNoteCard },
+  components: { NcButton, NcCheckboxRadioSwitch, NcDialog, NcLoadingIcon, NcNoteCard },
   data() {
     return {
       lists: [] as TaskList[],
       loading: true,
       saving: false,
       error: '',
+      confirmingReset: false,
+      resetDone: false,
+      dashboardUrl: generateUrl('/apps/habitica'),
       strings: {
         intro: t(
           'habitica',
@@ -106,6 +136,24 @@ export default defineComponent({
         create: t('habitica', 'Create a Habitica task list'),
         loadErr: t('habitica', 'Could not load your task lists.'),
         saveErr: t('habitica', 'Could not update which task lists sync.'),
+        resetTitle: t('habitica', 'Pair tasks again'),
+        resetHelp: t(
+          'habitica',
+          'If tasks and their Habitica counterparts got mixed up, forget how they pair and review it again from scratch. Nothing is deleted.',
+        ),
+        // TRANSLATORS: Button that forgets which tasks pair with which Habitica tasks
+        reset: t('habitica', 'Reset links'),
+        resetConfirm: t(
+          'habitica',
+          'Forget how every task pairs with Habitica? Nothing is deleted on either side, and nothing syncs until you review how they will pair again on the dashboard.',
+        ),
+        cancel: t('habitica', 'Cancel'),
+        resetDone: t(
+          'habitica',
+          'Links reset. Review how your tasks will pair again before syncing resumes.',
+        ),
+        openDashboard: t('habitica', 'Open the dashboard'),
+        resetErr: t('habitica', 'Could not reset the links.'),
       },
     }
   },
@@ -116,6 +164,12 @@ export default defineComponent({
     defaultId(): string {
       const list = this.lists.find((l) => l.default)
       return list ? String(list.id) : ''
+    },
+    resetButtons(): { label: string; variant?: 'error'; callback: () => void }[] {
+      return [
+        { label: this.strings.cancel, callback: () => {} },
+        { label: this.strings.reset, variant: 'error', callback: () => this.resetLinks() },
+      ]
     },
     hasHabiticaList(): boolean {
       const name = t('habitica', 'Habitica')
@@ -159,6 +213,19 @@ export default defineComponent({
     setDefault(id: number) {
       const ids = this.lists.filter((l) => l.synced).map((l) => l.id)
       this.save(ids, id)
+    },
+    async resetLinks() {
+      try {
+        this.saving = true
+        this.error = ''
+        await ocs.delete('/links')
+        this.resetDone = true
+      } catch (e) {
+        console.error('Failed to reset links', e)
+        this.error = errorMessage(e, this.strings.resetErr)
+      } finally {
+        this.saving = false
+      }
     },
     async createList() {
       try {
@@ -211,5 +278,9 @@ export default defineComponent({
 
 .mt-12 {
   margin-top: 12px;
+}
+
+h3 {
+  margin-top: 24px;
 }
 </style>

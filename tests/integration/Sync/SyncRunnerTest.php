@@ -1897,4 +1897,48 @@ class SyncRunnerTest extends TestCase {
 
 		$this->assertSame([], $this->habitica->deletedDailies);
 	}
+
+	public function testResettingLinksPairsEverythingAgainAfterTheReview(): void {
+		$this->turnOnDailies();
+		// A task the app gave a To-Do, a To-Do the app gave a task, and a Daily linked by title.
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Buy milk');
+		$this->habitica->todos['h1'] = ['id' => 'h1', 'text' => 'Water plants', 'tags' => []];
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Stretch\r\nDTSTART;VALUE=DATE:20270115\r\nDUE;VALUE=DATE:20270115\r\nRRULE:FREQ=DAILY");
+		$this->addDaily('d1', 'Stretch', ['frequency' => 'daily', 'priority' => 0.1]);
+		$this->runner()->run(self::UID);
+		$before = count($this->links->findForUser(self::UID));
+
+		$removed = $this->runner()->resetLinks(self::UID);
+
+		$this->assertSame($before, $removed);
+		$this->assertSame([], $this->links->findForUser(self::UID));
+		foreach ($this->syncedLists->findForUser(self::UID) as $list) {
+			$this->assertNull($list->getFirstSyncedAt());
+		}
+
+		// Nothing syncs until the review is confirmed.
+		$waiting = $this->runner()->run(self::UID);
+		$this->assertSame(0, $waiting->createdInHabitica + $waiting->createdInNextcloud + $waiting->linked);
+		$this->assertSame([], $this->links->findForUser(self::UID));
+
+		$this->runner()->run(self::UID, true);
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(['Buy milk', 'Stretch', 'Water plants'], $this->taskTitles($this->calendarId));
+		$this->assertSame(['Buy milk', 'Water plants'], $this->todoTitles());
+		$this->assertSame(['d1'], array_keys($this->habitica->dailies));
+		$this->assertCount($before, $this->links->findForUser(self::UID));
+		$this->assertSame([], $this->habitica->deleted);
+		$this->assertSame([], $this->habitica->deletedDailies);
+	}
+
+	public function testLinksAreNotResetWhileASyncRuns(): void {
+		$this->addTask($this->calendarId, 'a', 'SUMMARY:Buy milk');
+		$this->runner()->run(self::UID);
+		$locking = $this->createMock(ILockingProvider::class);
+		$locking->method('acquireLock')->willThrowException(new LockedException('habitica/sync/' . self::UID));
+
+		$this->assertNull($this->runner($locking)->resetLinks(self::UID));
+		$this->assertCount(1, $this->links->findForUser(self::UID));
+	}
 }

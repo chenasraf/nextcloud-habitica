@@ -164,7 +164,7 @@ export default defineComponent({
           'habitica',
           'Sync your Nextcloud tasks with Habitica To-Dos, so finishing a task earns you rewards.',
         ),
-        openSettings: t('habitica', 'Open settings'),
+        openSettings: t('habitica', 'Connect account'),
         changeLists: t('habitica', 'Choose task lists'),
         lastSync: t('habitica', 'Last synced'),
         neverSynced: t('habitica', 'Not synced yet.'),

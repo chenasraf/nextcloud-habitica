@@ -11,6 +11,9 @@
           <template #icon>
             <HistoryIcon :size="20" />
           </template>
+          <template v-if="pendingLists > 0" #counter>
+            <NcCounterBubble :count="pendingLists" type="highlighted" :title="strings.pending" />
+          </template>
         </NcAppNavigationItem>
       </template>
       <template #footer>
@@ -35,10 +38,13 @@ import NcAppContent from '@nextcloud/vue/components/NcAppContent'
 import NcAppNavigation from '@nextcloud/vue/components/NcAppNavigation'
 import NcAppNavigationItem from '@nextcloud/vue/components/NcAppNavigationItem'
 import NcContent from '@nextcloud/vue/components/NcContent'
+import NcCounterBubble from '@nextcloud/vue/components/NcCounterBubble'
 import { t } from '@nextcloud/l10n'
 import CogIcon from '@icons/Cog.vue'
 import HistoryIcon from '@icons/History.vue'
 import ViewDashboardIcon from '@icons/ViewDashboard.vue'
+
+import { ocs } from '@/axios'
 
 export default defineComponent({
   name: 'HabiticaApp',
@@ -49,10 +55,12 @@ export default defineComponent({
     NcAppNavigation,
     NcAppNavigationItem,
     NcContent,
+    NcCounterBubble,
     ViewDashboardIcon,
   },
   data() {
     return {
+      pendingLists: 0,
       strings: {
         navigation: t('habitica', 'Habitica Sync navigation'),
         // TRANSLATORS: Navigation entry for the page with the Habitica character
@@ -61,8 +69,28 @@ export default defineComponent({
         sync: t('habitica', 'Sync'),
         // TRANSLATORS: Navigation entry for the app's settings
         settings: t('habitica', 'Settings'),
+        pending: t('habitica', 'Task lists waiting for their first sync review'),
       },
     }
+  },
+  watch: {
+    // A step on any page can change what still waits for review.
+    $route() {
+      this.loadPending()
+    },
+  },
+  created() {
+    this.loadPending()
+  },
+  methods: {
+    async loadPending() {
+      try {
+        const resp = await ocs.get('/status')
+        this.pendingLists = resp.data?.pending_lists ?? 0
+      } catch (e) {
+        console.error('Failed to load sync status', e)
+      }
+    },
   },
 })
 </script>

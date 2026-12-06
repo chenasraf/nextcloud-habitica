@@ -11,6 +11,7 @@ export const routes: RouteRecordRaw[] = [
 const router = createRouter({
   history: createWebHistory(generateUrl('/apps/habitica')),
   routes,
+  scrollBehavior: (to) => (to.hash ? { el: to.hash } : { top: 0 }),
 })
 
 export default router

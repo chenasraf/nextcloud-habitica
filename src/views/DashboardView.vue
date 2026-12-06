@@ -2,20 +2,11 @@
   <div class="dashboard">
     <NcLoadingIcon v-if="loading" :size="48" />
 
-    <NcEmptyContent
-      v-else-if="!status.connected"
-      :name="strings.notConnectedTitle"
-      :description="strings.notConnectedDescription"
-    >
-      <template #icon>
-        <SwordIcon />
-      </template>
-      <template #action>
-        <NcButton variant="primary" :to="{ name: 'settings' }">{{ strings.openSettings }}</NcButton>
-      </template>
-    </NcEmptyContent>
-
     <template v-else>
+      <SetupGuide v-if="!setUp" :state="setupState" />
+    </template>
+
+    <template v-if="!loading && status.connected">
       <CharacterPanel />
       <p class="muted mt-16">
         <template v-if="status.last_sync_at">
@@ -32,39 +23,47 @@
 
 <script lang="ts">
 import { defineComponent } from 'vue'
-import NcButton from '@nextcloud/vue/components/NcButton'
 import NcDateTime from '@nextcloud/vue/components/NcDateTime'
-import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import { t } from '@nextcloud/l10n'
-import SwordIcon from '@icons/Sword.vue'
 
 import { ocs } from '@/axios'
 import CharacterPanel from '@/components/CharacterPanel.vue'
+import SetupGuide, { isSetUp, type SetupState } from '@/components/SetupGuide.vue'
 import type { SyncStatus } from '@/views/SyncView.vue'
 
 export default defineComponent({
   name: 'DashboardView',
-  components: { CharacterPanel, NcButton, NcDateTime, NcEmptyContent, NcLoadingIcon, SwordIcon },
+  components: { CharacterPanel, NcDateTime, NcLoadingIcon, SetupGuide },
   data() {
     return {
       loading: true,
-      status: { connected: false, last_sync_at: null } as Pick<
-        SyncStatus,
-        'connected' | 'last_sync_at'
-      >,
+      status: {
+        connected: false,
+        last_sync_at: null,
+        synced_lists: 0,
+        pending_lists: 0,
+      } as Pick<SyncStatus, 'connected' | 'last_sync_at' | 'synced_lists' | 'pending_lists'>,
+      dailies: false,
       strings: {
-        notConnectedTitle: t('habitica', 'Connect your Habitica account'),
-        notConnectedDescription: t(
-          'habitica',
-          'Sync your Nextcloud tasks with Habitica To-Dos, so finishing a task earns you rewards.',
-        ),
-        openSettings: t('habitica', 'Open settings'),
         lastSync: t('habitica', 'Last synced'),
         neverSynced: t('habitica', 'Not synced yet.'),
         openSync: t('habitica', 'Sync status and activity'),
       },
     }
+  },
+  computed: {
+    setupState(): SetupState {
+      return {
+        connected: this.status.connected,
+        syncedLists: this.status.synced_lists,
+        pendingLists: this.status.pending_lists,
+        dailies: this.dailies,
+      }
+    },
+    setUp(): boolean {
+      return isSetUp(this.setupState)
+    },
   },
   created() {
     this.load()
@@ -74,6 +73,10 @@ export default defineComponent({
       try {
         const resp = await ocs.get('/status')
         this.status = resp.data
+        if (this.status.connected && !this.setUp) {
+          const preferences = await ocs.get('/preferences')
+          this.dailies = preferences.data.dailies === true
+        }
       } catch (e) {
         console.error('Failed to load sync status', e)
       } finally {

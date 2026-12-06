@@ -109,6 +109,7 @@ function errorMessage(e: unknown, fallback: string): string {
 export default defineComponent({
   name: 'SyncedLists',
   components: { NcButton, NcCheckboxRadioSwitch, NcDialog, NcLoadingIcon, NcNoteCard },
+  emits: ['changed'],
   data() {
     return {
       lists: [] as TaskList[],
@@ -196,6 +197,7 @@ export default defineComponent({
         this.error = ''
         const resp = await ocs.put('/lists', { lists: ids, default: defaultId })
         this.lists = resp.data.lists
+        this.$emit('changed')
       } catch (e) {
         console.error('Failed to update synced lists', e)
         this.error = errorMessage(e, this.strings.saveErr)
@@ -218,6 +220,7 @@ export default defineComponent({
         this.error = ''
         await ocs.delete('/links')
         this.resetDone = true
+        this.$emit('changed')
       } catch (e) {
         console.error('Failed to reset links', e)
         this.error = errorMessage(e, this.strings.resetErr)
@@ -231,6 +234,7 @@ export default defineComponent({
         this.error = ''
         const resp = await ocs.post('/lists', { name: t('habitica', 'Habitica') })
         this.lists = resp.data.lists
+        this.$emit('changed')
       } catch (e) {
         console.error('Failed to create task list', e)
         this.error = errorMessage(e, this.strings.saveErr)

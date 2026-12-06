@@ -54,11 +54,28 @@
       </NcNoteCard>
     </NcSettingsSection>
 
-    <NcSettingsSection v-if="account.connected && !editing" :name="strings.listsTitle">
-      <SyncedLists />
+    <NcSettingsSection
+      v-if="account.connected && !editing"
+      id="task-lists"
+      :name="strings.listsTitle"
+    >
+      <NcNoteCard v-if="nextStep === 'lists'" type="info">
+        <p>{{ strings.nextLists }}</p>
+      </NcNoteCard>
+      <NcNoteCard v-else-if="nextStep === 'review'" type="info">
+        <p>
+          {{ strings.nextReview }}
+          <router-link :to="{ name: 'sync' }" class="link">{{ strings.openSync }}</router-link>
+        </p>
+      </NcNoteCard>
+      <SyncedLists @changed="loadStatus" />
     </NcSettingsSection>
 
-    <NcSettingsSection v-if="account.connected && !editing" :name="strings.preferencesTitle">
+    <NcSettingsSection
+      v-if="account.connected && !editing"
+      id="preferences"
+      :name="strings.preferencesTitle"
+    >
       <SyncPreferences />
     </NcSettingsSection>
   </div>
@@ -95,6 +112,7 @@ export default {
       saving: false,
       editing: false,
       account: { connected: false, user_id: null, username: null },
+      status: null,
       form: { userId: '', apiToken: '' },
       flash: {
         type: 'success', // 'success' | 'error' | 'warning' | 'info'
@@ -151,6 +169,15 @@ export default {
         saveErr: t('habitica', 'Could not connect your Habitica account.'),
         disconnectErr: t('habitica', 'Could not disconnect your Habitica account.'),
         loadErr: t('habitica', 'Could not load your Habitica account.'),
+        nextLists: t(
+          'habitica',
+          'Next, choose the task lists that sync with Habitica. Their tasks become Habitica To-Dos once you review the first sync.',
+        ),
+        nextReview: t(
+          'habitica',
+          'Next, review what the first sync will link and create. Nothing syncs before you start it.',
+        ),
+        openSync: t('habitica', 'Review the first sync'),
       },
     }
   },
@@ -163,14 +190,33 @@ export default {
     userIdLine() {
       return t('habitica', 'User ID: {userId}', { userId: this.account.user_id ?? '' })
     },
+    // The step a new user is on, once their account is connected
+    nextStep() {
+      if (!this.status) {
+        return null
+      }
+      if (this.status.synced_lists === 0) {
+        return 'lists'
+      }
+      return this.status.pending_lists > 0 ? 'review' : null
+    },
     canSave() {
       return !this.saving && this.form.userId.trim() !== '' && this.form.apiToken.trim() !== ''
     },
   },
   created() {
     this.load()
+    this.loadStatus()
   },
   methods: {
+    async loadStatus() {
+      try {
+        const resp = await ocs.get('/status')
+        this.status = resp.data
+      } catch (e) {
+        console.error('Failed to load sync status', e)
+      }
+    },
     async load() {
       try {
         this.loading = true
@@ -202,6 +248,7 @@ export default {
         this.form.apiToken = ''
         this.editing = false
         this.flash = { type: 'success', message: this.strings.connectedOk }
+        this.loadStatus()
       } catch (e) {
         console.error('Failed to connect Habitica account', e)
         this.flash = {
@@ -287,6 +334,11 @@ export default {
 
   .fields {
     max-width: 420px;
+  }
+
+  .link {
+    color: var(--color-main-text);
+    text-decoration: underline;
   }
 }
 </style>

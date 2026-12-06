@@ -1592,4 +1592,51 @@ class SyncRunnerTest extends TestCase {
 		$this->assertSame([], $this->habitica->deleted);
 		$this->assertArrayHasKey($todoId, $this->habitica->todos);
 	}
+
+	private const NO_DAYS = ['m' => false, 't' => false, 'w' => false, 'th' => false, 'f' => false, 's' => false, 'su' => false];
+
+	public function testTickingTheLastOccurrenceInHabiticaEndsTheSeries(): void {
+		$this->turnOnDailies();
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Physio\r\nDTSTART;VALUE=DATE:20270115\r\nDUE;VALUE=DATE:20270115\r\nRRULE:FREQ=DAILY;UNTIL=20270115");
+		$this->runner()->run(self::UID);
+		$id = (string)$this->createdDaily()['id'];
+		$this->habitica->dailies[$id]['completed'] = true;
+
+		$this->runner()->run(self::UID);
+		$this->runner()->run(self::UID);
+
+		$this->assertStringContainsString("STATUS:COMPLETED\r\n", $this->mineObject());
+		$this->assertSame(self::NO_DAYS, $this->habitica->dailies[$id]['repeat']);
+		$this->assertSame('weekly', $this->habitica->dailies[$id]['frequency']);
+		$this->assertSame([], $this->habitica->deletedDailies);
+		$this->assertCount(1, $this->links->findForUser(self::UID));
+		$this->assertSame(['added_to_habitica: Physio', 'approximated: Physio', 'completed: Physio', 'series_ended: Physio'], $this->activity());
+		$this->assertSame([], $this->habitica->scores);
+	}
+
+	public function testCompletingTheWholeSeriesInNextcloudEndsIt(): void {
+		$this->linkedEveryDayDaily();
+		$this->editTask($this->calendarId, 'mine', "SUMMARY:Stretch\r\nDTSTART;VALUE=DATE:20270115\r\nDUE;VALUE=DATE:20270115\r\nRRULE:FREQ=DAILY\r\nSTATUS:COMPLETED\r\nCOMPLETED:20270115T080000Z");
+
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(['up:d1'], $this->habitica->scores);
+		$this->assertSame(self::NO_DAYS, $this->habitica->dailies['d1']['repeat']);
+	}
+
+	public function testMovingTheEndLaterMakesTheDailyDueAgain(): void {
+		$this->linkedEveryDayDaily();
+		$this->editTask($this->calendarId, 'mine', "SUMMARY:Stretch\r\nDTSTART;VALUE=DATE:20270115\r\nDUE;VALUE=DATE:20270115\r\nRRULE:FREQ=DAILY;UNTIL=20270110");
+		$this->runner()->run(self::UID);
+		$this->assertSame(self::NO_DAYS, $this->habitica->dailies['d1']['repeat']);
+
+		$this->editTask($this->calendarId, 'mine', "SUMMARY:Stretch\r\nDTSTART;VALUE=DATE:20270115\r\nDUE;VALUE=DATE:20270115\r\nRRULE:FREQ=DAILY;UNTIL=20270301");
+		$this->runner()->run(self::UID);
+
+		$this->assertSame('daily', $this->habitica->dailies['d1']['frequency']);
+		$schedule = DailySchedule::fromDaily($this->habitica->dailies['d1'], -120);
+		$this->assertNotNull($schedule);
+		$this->assertTrue($schedule->isDueOn('2027-01-16'));
+		$this->assertSame(['series_ended: Stretch', 'approximated: Stretch'], $this->activity());
+	}
 }

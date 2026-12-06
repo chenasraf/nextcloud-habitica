@@ -119,6 +119,13 @@ export default defineComponent({
         case 'became_todo':
           // TRANSLATORS: "To-Do" and "Daily" are Habitica task types
           return t('habitica', '"{title}" no longer repeats, so its Daily became a To-Do', vars)
+        case 'series_ended':
+          // TRANSLATORS: "Daily" is a Habitica task type
+          return t(
+            'habitica',
+            '"{title}" stopped repeating, so its Daily is no longer due on any day',
+            vars,
+          )
         case 'missed':
           // TRANSLATORS: A Habitica Daily that was not done on the day it was due
           return t('habitica', 'Missed "{title}"', vars)

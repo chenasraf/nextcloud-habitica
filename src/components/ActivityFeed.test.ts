@@ -79,6 +79,18 @@ describe('ActivityFeed', () => {
     expect(wrapper.text()).toContain('"Call mum" no longer repeats, so its Daily became a To-Do')
   })
 
+  it('says when a series ended', async () => {
+    ocs.get.mockResolvedValue({
+      data: { items: [item({ type: 'series_ended', title: 'Physio' })], more: false },
+    })
+    const wrapper = mount(ActivityFeed)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain(
+      '"Physio" stopped repeating, so its Daily is no longer due on any day',
+    )
+  })
+
   it('reports a level-up instead of experience', async () => {
     ocs.get.mockResolvedValue({
       data: { items: [item({ level_up: true, gp: 2 })], more: false },

@@ -33,6 +33,10 @@ class DailySync {
 	private const FIELDS = [TaskFields::TITLE, TaskFields::NOTES, TaskFields::DIFFICULTY, TaskFields::CATEGORIES];
 	/** The Schedule's fingerprint in a Link's Baseline */
 	private const SCHEDULE = 'schedule';
+	/** The Baseline's Schedule once the task's series has ended and its Daily is due on no days */
+	private const ENDED = 'ended';
+	/** A Schedule due on no days, so Habitica stops expecting the Daily without it being deleted */
+	private const NO_DAYS = ['frequency' => 'weekly', 'repeat' => ['m' => false, 't' => false, 'w' => false, 'th' => false, 'f' => false, 's' => false, 'su' => false]];
 
 	public function __construct(
 		private PairSync $pairs,
@@ -284,7 +288,8 @@ class DailySync {
 	 * @throws \RuntimeException The task could not be read back for updating
 	 */
 	private function merge(string $uid, HabiticaClient $habitica, Credentials $credentials, Link $link, NextcloudTask $task, array $daily, int $offset, string $today, \DateTimeZone $tz, \DateTimeImmutable $now, SyncResult $result): void {
-		if ($task->cancelled || !$task->isOpen()) {
+		$ended = Occurrences::ended($this->taskLists->taskData($task->calendarId, $task->objectUri) ?? '', $tz);
+		if ($task->cancelled || (!$task->isOpen() && !$ended)) {
 			return;
 		}
 		$baseline = $link->baselineHashes();
@@ -296,8 +301,20 @@ class DailySync {
 		$scheduleHash = $baseline[self::SCHEDULE] ?? null;
 		$toNextcloud = null;
 		$toHabitica = null;
+		$noDays = false;
 		$wrote = false;
-		if ($ours !== null && $theirs !== null) {
+		if ($ended) {
+			// Habitica has no end to a series: due on no days, it stops expecting the Daily.
+			$noDays = $theirs !== null;
+			$scheduleHash = self::ENDED;
+		} elseif ($ours !== null && $theirs === null && $scheduleHash === self::ENDED) {
+			// The series resumed, e.g. its end was moved later.
+			$toHabitica = $ours['schedule'];
+			$scheduleHash = $ours['schedule']->fingerprint();
+			if ($ours['approximate']) {
+				$this->noteApproximate($uid, $link, $plan->merged->title);
+			}
+		} elseif ($ours !== null && $theirs !== null) {
 			$oursHash = $ours['schedule']->fingerprint();
 			$theirsHash = $theirs->fingerprint();
 			if ($oursHash !== $theirsHash) {
@@ -343,6 +360,10 @@ class DailySync {
 		$update = $plan->habitica !== [] ? $this->pairs->dailyUpdate($uid, $plan->merged, $plan->habitica, $daily) : [];
 		if ($toHabitica !== null) {
 			$update += $toHabitica->toDaily($offset);
+		}
+		if ($noDays) {
+			$update += self::NO_DAYS;
+			$this->activity->record($uid, Activity::SERIES_ENDED, $plan->merged->title);
 		}
 		if ($update !== []) {
 			$habitica->updateDaily($credentials, (string)$link->getHabiticaId(), $update);
@@ -429,12 +450,15 @@ class DailySync {
 			}
 		} elseif ($completed && !$doneToday) {
 			// A task already showing a later occurrence has nothing left to complete.
-			$moved = $reading['current'] !== null && $reading['current'] <= $tickDay ? Occurrences::moveForward($ics, $tickDay, $tz, $now) : null;
-			if ($moved !== null) {
-				$this->taskLists->updateTask($task->calendarId, $task->objectUri, $moved['ics']);
+			$due = $reading['current'] !== null && $reading['current'] <= $tickDay && !$reading['done'];
+			$moved = $due ? Occurrences::moveForward($ics, $tickDay, $tz, $now) : null;
+			// The last occurrence done: the whole series is.
+			$written = $moved['ics'] ?? ($due && Occurrences::hasEnd($ics) ? Occurrences::complete($ics, $now) : null);
+			if ($written !== null) {
+				$this->taskLists->updateTask($task->calendarId, $task->objectUri, $written);
 				$result->updatedInNextcloud++;
 				$this->activity->record($uid, Activity::COMPLETED, $task->fields->title);
-				$reading = Occurrences::read($moved['ics'], $tz);
+				$reading = Occurrences::read($written, $tz);
 			}
 			$state = ['day' => $tickDay, 'from' => $moved['from'] ?? null, 'to' => $moved['to'] ?? null] + $state;
 		} elseif (!$completed && $doneToday) {
@@ -445,7 +469,7 @@ class DailySync {
 				$reading = Occurrences::read($restored, $tz);
 			}
 			$state = ['day' => null, 'from' => null, 'to' => null] + $state;
-		} elseif (!$completed && !$reading['done'] && $reading['current'] !== null && $reading['current'] < $tickDay && $reading['current'] !== $state['missed']) {
+		} elseif (!$completed && !$reading['done'] && $reading['current'] !== null && $reading['current'] < $tickDay && $reading['current'] !== $state['missed'] && !Occurrences::ended($ics, $tz)) {
 			// Habitica's reset has passed the occurrence without a tick: it counted the Daily as missed.
 			$state['missed'] = $reading['current'];
 			$moved = $this->preferences->moveMissed($uid) ? Occurrences::moveForward($ics, HabiticaDay::previous($tickDay), $tz, $now) : null;

@@ -171,4 +171,45 @@ class OccurrencesTest extends TestCase {
 		$this->assertNotNull($moved);
 		$this->assertSame(['current' => '2026-12-11', 'override' => '2026-12-10', 'done' => false], Occurrences::read($moved['ics'], self::tz()));
 	}
+
+	public static function endings(): array {
+		return [
+			'open-ended' => ["DTSTART;VALUE=DATE:20261210\r\nDUE;VALUE=DATE:20261210\r\nRRULE:FREQ=DAILY\r\n", false],
+			'ends later' => ["DTSTART;VALUE=DATE:20261210\r\nDUE;VALUE=DATE:20261210\r\nRRULE:FREQ=DAILY;UNTIL=20261231\r\n", false],
+			'ends on the current occurrence' => ["DTSTART;VALUE=DATE:20261210\r\nDUE;VALUE=DATE:20261210\r\nRRULE:FREQ=DAILY;UNTIL=20261210\r\n", false],
+			'past its end date' => ["DTSTART;VALUE=DATE:20261210\r\nDUE;VALUE=DATE:20261210\r\nRRULE:FREQ=DAILY;UNTIL=20261209\r\n", true],
+			'past its end moment' => ["DTSTART:20261210T080000Z\r\nDUE:20261210T080000Z\r\nRRULE:FREQ=DAILY;UNTIL=20261209T080000Z\r\n", true],
+			'completed as a whole' => ["DTSTART;VALUE=DATE:20261210\r\nDUE;VALUE=DATE:20261210\r\nRRULE:FREQ=DAILY\r\nSTATUS:COMPLETED\r\n", true],
+			'ends after a number of times, some left' => ["DTSTART;VALUE=DATE:20261210\r\nDUE;VALUE=DATE:20261210\r\nRRULE:FREQ=DAILY;COUNT=1\r\n", false],
+			'a one-off task' => ["DUE;VALUE=DATE:20261210\r\nSTATUS:COMPLETED\r\n", false],
+		];
+	}
+
+	#[DataProvider('endings')]
+	public function testTellsWhenASeriesHasEnded(string $body, bool $ended): void {
+		$this->assertSame($ended, Occurrences::ended(self::ics($body), self::tz()));
+	}
+
+	public function testMovingForwardCountsDownWhatIsLeft(): void {
+		$moved = Occurrences::moveForward(self::ics("DTSTART;VALUE=DATE:20261210\r\nDUE;VALUE=DATE:20261210\r\nRRULE:FREQ=DAILY;COUNT=5\r\n"), '2026-12-11', self::tz(), self::now());
+
+		$this->assertNotNull($moved);
+		$this->assertSame('2026-12-12', $moved['to']);
+		$this->assertStringContainsString("RRULE:FREQ=DAILY;COUNT=3\r\n", $moved['ics']);
+
+		$back = Occurrences::moveTo($moved['ics'], '2026-12-10', self::tz(), self::now());
+		$this->assertNotNull($back);
+		$this->assertStringContainsString("RRULE:FREQ=DAILY;COUNT=5\r\n", $back);
+	}
+
+	public function testTheLastOccurrenceHasNothingToMoveTo(): void {
+		$ics = self::ics("DTSTART;VALUE=DATE:20261210\r\nDUE;VALUE=DATE:20261210\r\nRRULE:FREQ=DAILY;COUNT=1\r\n");
+
+		$this->assertNull(Occurrences::moveForward($ics, '2026-12-10', self::tz(), self::now()));
+		$this->assertTrue(Occurrences::hasEnd($ics));
+		$completed = Occurrences::complete($ics, self::now());
+		$this->assertNotNull($completed);
+		$this->assertTrue(Occurrences::ended($completed, self::tz()));
+		$this->assertFalse(Occurrences::hasEnd(self::ics("DTSTART;VALUE=DATE:20261210\r\nRRULE:FREQ=DAILY\r\n")));
+	}
 }

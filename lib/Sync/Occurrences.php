@@ -107,10 +107,14 @@ final class Occurrences {
 
 		$from = self::day($current, $tz);
 		$to = null;
+		$passed = 0;
 		foreach (self::days($todo, null, $tz) as $day) {
 			if ($day > $after) {
 				$to = $day;
 				break;
+			}
+			if ($day >= $from) {
+				$passed++;
 			}
 		}
 		if ($to === null) {
@@ -118,8 +122,60 @@ final class Occurrences {
 		}
 
 		self::shift($todo, self::daysBetween($from, $to), $tz);
+		// The rule now counts from the new start, so occurrences moved past are no longer left to come.
+		self::addToCount($todo, -$passed);
 		self::reopen($todo, $now);
 		return ['ics' => $calendar->serialize(), 'from' => $from, 'to' => $to];
+	}
+
+	/**
+	 * Whether the Task's series has ended: completed as a whole, or past the end its rule sets.
+	 * A series that ends after a number of times ends by being completed, since the app and the
+	 * clients that move a Task forward count down what is left.
+	 */
+	public static function ended(string $ics, \DateTimeZone $tz): bool {
+		$todo = self::parse($ics)[1] ?? null;
+		if ($todo === null || !isset($todo->RRULE)) {
+			return false;
+		}
+		if (self::isCompleted($todo)) {
+			return true;
+		}
+		$current = self::current($todo);
+		$until = self::ruleParts($todo)['UNTIL'] ?? null;
+		if ($current === null || $until === null) {
+			return false;
+		}
+		$end = match (true) {
+			str_ends_with($until, 'Z') => \DateTimeImmutable::createFromFormat('Ymd\\THis\\Z', $until, new \DateTimeZone('UTC')),
+			str_contains($until, 'T') => \DateTimeImmutable::createFromFormat('Ymd\\THis', $until, $tz),
+			default => \DateTimeImmutable::createFromFormat('!Ymd', $until, $tz),
+		};
+		return $end !== false && $end->setTimezone($tz)->format('Y-m-d') < self::day($current, $tz);
+	}
+
+	/**
+	 * Whether the Task's rule ends, after a number of times or on a date.
+	 */
+	public static function hasEnd(string $ics): bool {
+		$todo = self::parse($ics)[1] ?? null;
+		$parts = $todo !== null ? self::ruleParts($todo) : [];
+		return isset($parts['COUNT']) || isset($parts['UNTIL']);
+	}
+
+	/**
+	 * Complete the whole series, e.g. once its last occurrence is done.
+	 */
+	public static function complete(string $ics, \DateTimeInterface $now): ?string {
+		[$calendar, $todo] = self::parse($ics) ?? [null, null];
+		if ($calendar === null || $todo === null) {
+			return null;
+		}
+		foreach (['STATUS' => 'COMPLETED', 'COMPLETED' => $now, 'PERCENT-COMPLETE' => 100, 'LAST-MODIFIED' => $now, 'DTSTAMP' => $now] as $name => $value) {
+			$todo->remove($name);
+			$todo->add($name, $value);
+		}
+		return $calendar->serialize();
 	}
 
 	/**
@@ -134,7 +190,18 @@ final class Occurrences {
 		if ($calendar === null || $todo === null || $current === null) {
 			return null;
 		}
-		self::shift($todo, self::daysBetween(self::day($current, $tz), $day), $tz);
+		$from = self::day($current, $tz);
+		$back = 0;
+		if ($day < $from) {
+			foreach (self::days($todo, $day, $tz) as $occurrence) {
+				if ($occurrence >= $from) {
+					break;
+				}
+				$back++;
+			}
+		}
+		self::shift($todo, self::daysBetween($from, $day), $tz);
+		self::addToCount($todo, $back);
 		self::reopen($todo, $now);
 		return $calendar->serialize();
 	}
@@ -211,6 +278,31 @@ final class Occurrences {
 			}
 			yield self::shiftDay(\DateTimeImmutable::createFromInterface($occurrence)->setTimezone($tz)->format('Y-m-d'), $gap);
 		}
+	}
+
+	/**
+	 * @return array<string, string> The repeat rule's parts by name
+	 */
+	private static function ruleParts(VTodo $todo): array {
+		$parts = [];
+		$rule = isset($todo->RRULE) ? (string)$todo->RRULE : '';
+		foreach (explode(';', strtoupper($rule)) as $part) {
+			[$key, $value] = array_pad(explode('=', $part, 2), 2, '');
+			if ($key !== '') {
+				$parts[$key] = $value;
+			}
+		}
+		return $parts;
+	}
+
+	private static function addToCount(VTodo $todo, int $by): void {
+		$parts = self::ruleParts($todo);
+		if ($by === 0 || !isset($parts['COUNT'])) {
+			return;
+		}
+		$parts['COUNT'] = (string)max(1, (int)$parts['COUNT'] + $by);
+		$todo->remove('RRULE');
+		$todo->add('RRULE', implode(';', array_map(fn (string $key, string $value): string => $key . '=' . $value, array_keys($parts), $parts)));
 	}
 
 	private static function isCompleted(VTodo $todo): bool {

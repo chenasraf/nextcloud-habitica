@@ -1519,7 +1519,8 @@ class SyncRunnerTest extends TestCase {
 		$this->assertSame('Water plants', $daily['text']);
 		$this->assertSame('Balcony too', $daily['notes']);
 		$this->assertSame(2.0, $daily['priority']);
-		$this->assertSame([['text' => 'Ferns', 'completed' => true]], $daily['checklist']);
+		$this->assertSame([['text' => 'Ferns', 'completed' => true]], array_map(fn (array $item) => ['text' => $item['text'], 'completed' => $item['completed']], $daily['checklist']));
+		$this->assertSame(TaskMapper::alias('mine'), $daily['alias'], 'the alias moves over once the To-Do is gone');
 		$this->assertSame(['m' => false, 't' => false, 'w' => false, 'th' => false, 'f' => false, 's' => true, 'su' => false], $daily['repeat']);
 		$links = array_values(array_filter($this->links->findForUser(self::UID), fn ($link) => !$link->isChecklistItem()));
 		$this->assertCount(1, $links);
@@ -1533,16 +1534,19 @@ class SyncRunnerTest extends TestCase {
 		$this->addTask($this->calendarId, 'mine', "SUMMARY:Physio\r\nDTSTART;VALUE=DATE:20270118\r\nDUE;VALUE=DATE:20270118\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,TH");
 		$this->runner()->run(self::UID);
 		$dailyId = (string)$this->createdDaily()['id'];
-		$this->habitica->dailies[$dailyId]['checklist'] = [['id' => 'i1', 'text' => 'Squats', 'completed' => false]];
+		$this->addTask($this->calendarId, 'sq', "SUMMARY:Squats\r\nRELATED-TO:mine");
+		$this->runner()->run(self::UID);
 		$this->editTask($this->calendarId, 'mine', "SUMMARY:Physio\r\nDUE;VALUE=DATE:20270118");
 
 		$this->runner()->run(self::UID);
-		$this->runner()->run(self::UID);
+		$result = $this->runner()->run(self::UID);
+		$this->assertSame([], $result->errors, 'the Subtask pairs again with the To-Do\'s checklist');
 
 		$this->assertSame([$dailyId], $this->habitica->deletedDailies);
 		$todo = $this->habitica->todos[$this->onlyTodoId()];
 		$this->assertSame('Physio', $todo['text']);
 		$this->assertSame([['text' => 'Squats', 'completed' => false]], array_map(fn (array $item) => ['text' => $item['text'], 'completed' => $item['completed']], $todo['checklist']));
+		$this->assertCount(1, array_filter($this->links->findForUser(self::UID), fn ($link) => $link->isChecklistItem()));
 		$this->assertNotNull($todo['date']);
 		$links = array_values(array_filter($this->links->findForUser(self::UID), fn ($link) => !$link->isChecklistItem()));
 		$this->assertCount(1, $links);

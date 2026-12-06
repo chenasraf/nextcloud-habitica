@@ -52,10 +52,25 @@ class FakeHabiticaClient extends HabiticaClient {
 		return $this->daySettings;
 	}
 
+	/**
+	 * Habitica keeps each alias to one task of the user.
+	 *
+	 * @param array<string, mixed> $task
+	 */
+	private function checkAlias(array $task): void {
+		$alias = $task['alias'] ?? null;
+		foreach ([...$this->todos, ...$this->completed, ...$this->dailies] as $existing) {
+			if ($alias !== null && ($existing['alias'] ?? null) === $alias) {
+				throw new HabiticaException(($task['type'] ?? 'todo') . ' validation failed', 400);
+			}
+		}
+	}
+
 	public function createTodo(Credentials $credentials, array $todo): array {
 		if (in_array($todo['text'] ?? null, $this->failingTitles, true)) {
 			throw new HabiticaException('Task text too long', 400);
 		}
+		$this->checkAlias($todo);
 		$id = 'todo-' . $this->nextId++;
 		$this->todos[$id] = $this->withReminderIds(['id' => $id, 'completed' => false] + $todo);
 		return $this->todos[$id];
@@ -105,6 +120,12 @@ class FakeHabiticaClient extends HabiticaClient {
 	 * @return array<string, mixed>
 	 */
 	private function withReminderIds(array $todo): array {
+		// Habitica gives each new checklist item an ID too.
+		if (is_array($todo['checklist'] ?? null)) {
+			foreach ($todo['checklist'] as $i => $item) {
+				$todo['checklist'][$i] += ['id' => 'item-' . $this->nextId++];
+			}
+		}
 		if (is_array($todo['reminders'] ?? null)) {
 			foreach ($todo['reminders'] as $i => $reminder) {
 				$todo['reminders'][$i] += ['id' => 'reminder-' . $this->nextId++];
@@ -135,8 +156,9 @@ class FakeHabiticaClient extends HabiticaClient {
 		if (in_array($daily['text'] ?? null, $this->failingTitles, true)) {
 			throw new HabiticaException('Task text too long', 400);
 		}
+		$this->checkAlias(['type' => 'daily'] + $daily);
 		$id = 'daily-' . $this->nextId++;
-		$this->dailies[$id] = ['id' => $id, 'type' => 'daily', 'completed' => false, 'updatedAt' => $this->now] + $daily;
+		$this->dailies[$id] = $this->withReminderIds(['id' => $id, 'type' => 'daily', 'completed' => false, 'updatedAt' => $this->now] + $daily);
 		return $this->dailies[$id];
 	}
 

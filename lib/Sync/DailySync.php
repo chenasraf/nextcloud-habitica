@@ -313,7 +313,9 @@ class DailySync {
 			}
 			$reminders = $this->newReminders($uid, $task, $tz, $now);
 			$daily = $this->pairs->newDaily($uid, $task, $listTagId) + $schedule->toDaily($offset) + ['checklist' => self::checklist($state->todos[$todoId] ?? []), 'reminders' => $reminders['reminders']];
-			$created = $this->swap($uid, $task->fields->title, fn () => $habitica->createDaily($credentials, $daily), fn () => $habitica->deleteTodo($credentials, $todoId), fn (string $id) => $habitica->deleteDaily($credentials, $id), $result);
+			$alias = Json::stringAt($daily, 'alias');
+			unset($daily['alias']);
+			$created = $this->swap($uid, $task->fields->title, fn () => $habitica->createDaily($credentials, $daily), fn () => $habitica->deleteTodo($credentials, $todoId), fn (string $id) => $habitica->deleteDaily($credentials, $id), fn (string $id) => $alias !== null ? $habitica->updateDaily($credentials, $id, ['alias' => $alias]) : null, $result);
 			if ($created === null) {
 				continue;
 			}
@@ -339,10 +341,14 @@ class DailySync {
 			}
 			$new = $this->pairs->newTodo($uid, $task, $listTagId);
 			$todo = $new['todo'] + ['checklist' => self::checklist($daily)];
-			$created = $this->swap($uid, $task->fields->title, fn () => $habitica->createTodo($credentials, $todo), fn () => $habitica->deleteDaily($credentials, $dailyId), fn (string $id) => $habitica->deleteTodo($credentials, $id), $result);
+			$alias = Json::stringAt($todo, 'alias');
+			unset($todo['alias']);
+			$created = $this->swap($uid, $task->fields->title, fn () => $habitica->createTodo($credentials, $todo), fn () => $habitica->deleteDaily($credentials, $dailyId), fn (string $id) => $habitica->deleteTodo($credentials, $id), fn (string $id) => $alias !== null ? $habitica->updateTodo($credentials, $id, ['alias' => $alias]) : null, $result);
 			if ($created === null) {
 				continue;
 			}
+			// The Daily's Checklist Item Links go with it; the To-Do's checklist pairs again by title.
+			$this->links->deleteForParent($uid, $dailyId);
 			$this->links->delete($link);
 			$replacement = $this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, (string)Json::stringAt($created, 'id'), $task->fields, $new['appReminder']);
 			$state->replaceDailyLink($link, $replacement);
@@ -353,15 +359,17 @@ class DailySync {
 
 	/**
 	 * Create the new counterpart, then delete the old one; when that fails, take the new one back
-	 * so the task never has two.
+	 * so the task never has two. Habitica keeps an alias to one task, so the new counterpart only
+	 * takes the task's alias once the old one is gone.
 	 *
 	 * @param callable(): array<array-key, mixed> $create
 	 * @param callable(): void $deleteOld
 	 * @param callable(string): void $deleteNew
+	 * @param callable(string): mixed $setAlias
 	 * @return array<array-key, mixed>|null The new counterpart, or null when the swap failed
 	 * @throws InvalidCredentialsException
 	 */
-	private function swap(string $uid, string $title, callable $create, callable $deleteOld, callable $deleteNew, SyncResult $result): ?array {
+	private function swap(string $uid, string $title, callable $create, callable $deleteOld, callable $deleteNew, callable $setAlias, SyncResult $result): ?array {
 		$created = null;
 		try {
 			$created = $create();
@@ -381,6 +389,17 @@ class DailySync {
 				}
 			}
 			return null;
+		}
+		$id = Json::stringAt($created, 'id');
+		try {
+			if ($id !== null) {
+				$setAlias($id);
+			}
+		} catch (InvalidCredentialsException $e) {
+			throw $e;
+		} catch (HabiticaException $e) {
+			// The Link holds the pair together; the alias only helps find it again after a reset.
+			$this->logger->warning('Could not give a new Habitica counterpart its alias', ['uid' => $uid, 'exception' => $e]);
 		}
 		$result->createdInHabitica++;
 		$result->deletedInHabitica++;

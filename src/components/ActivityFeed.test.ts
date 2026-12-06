@@ -50,6 +50,18 @@ describe('ActivityFeed', () => {
     expect(wrapper.text()).not.toContain('XP')
   })
 
+  it('says when a Daily only approximates its task', async () => {
+    ocs.get.mockResolvedValue({
+      data: { items: [item({ type: 'approximated', title: 'Pay rent' })], more: false },
+    })
+    const wrapper = mount(ActivityFeed)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain(
+      'Habitica cannot repeat "Pay rent" exactly; its Daily is due on the nearest days it can',
+    )
+  })
+
   it('reports a level-up instead of experience', async () => {
     ocs.get.mockResolvedValue({
       data: { items: [item({ level_up: true, gp: 2 })], more: false },

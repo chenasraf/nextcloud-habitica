@@ -349,6 +349,27 @@ class HabiticaClient {
 	}
 
 	/**
+	 * @param array<string, mixed> $daily
+	 * @return array<array-key, mixed> The created Daily
+	 * @throws HabiticaException
+	 */
+	public function createDaily(Credentials $credentials, array $daily): array {
+		$created = Json::asArray($this->request($credentials, 'POST', 'tasks/user', ['type' => 'daily'] + $daily));
+		if (Json::stringAt($created, 'id') === null) {
+			throw new HabiticaException('Habitica did not return the new Daily', 0);
+		}
+		return $created;
+	}
+
+	/**
+	 * @param array<string, mixed> $changes
+	 * @throws HabiticaException
+	 */
+	public function updateDaily(Credentials $credentials, string $dailyId, array $changes): void {
+		$this->request($credentials, 'PUT', 'tasks/' . rawurlencode($dailyId), $changes);
+	}
+
+	/**
 	 * @return list<array<array-key, mixed>>
 	 * @throws HabiticaException
 	 */

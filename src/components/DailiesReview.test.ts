@@ -15,6 +15,10 @@ const preview: DailiesPreview = {
     { title: 'Stretch', list: 'Home' },
     { title: 'Therapy', list: 'Health' },
   ],
+  to_habitica: [
+    { title: 'Physio', list: 'Health', approximate: false },
+    { title: 'Pay rent', list: 'Home', approximate: true },
+  ],
   never_due: ['Paused'],
 }
 
@@ -38,6 +42,11 @@ describe('DailiesReview', () => {
     )
     expect(wrapper.text()).toContain('1 Daily is not due on any day and stays in Habitica only')
     expect(wrapper.text()).toContain('Therapy · Health')
+    expect(wrapper.text()).toContain('2 repeating tasks will be added to Habitica as Dailies')
+    expect(wrapper.text()).toContain(
+      'Pay rent · Home· Habitica cannot repeat it exactly, so its Daily is due on the nearest days it can',
+    )
+    expect(wrapper.text()).not.toContain('Physio · Health·')
   })
 
   it('starts syncing Dailies when confirmed', async () => {

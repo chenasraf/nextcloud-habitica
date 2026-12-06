@@ -79,7 +79,11 @@ final class DailiesController extends OCSController {
 		foreach ($plan->neverDue as $daily) {
 			$neverDue[] = Json::stringAt($daily, 'text') ?? '';
 		}
-		return new DataResponse(['matched' => $matched, 'to_nextcloud' => $toNextcloud, 'never_due' => $neverDue]);
+		$toHabitica = [];
+		foreach ($plan->toHabitica as ['task' => $task, 'approximate' => $approximate]) {
+			$toHabitica[] = ['title' => $task->fields->title, 'list' => $names[$task->calendarId] ?? '', 'approximate' => $approximate];
+		}
+		return new DataResponse(['matched' => $matched, 'to_nextcloud' => $toNextcloud, 'to_habitica' => $toHabitica, 'never_due' => $neverDue]);
 	}
 
 	/**

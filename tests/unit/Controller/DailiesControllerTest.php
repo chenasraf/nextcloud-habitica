@@ -55,11 +55,13 @@ class DailiesControllerTest extends TestCase {
 			[['task' => new NextcloudTask(7, 'm.ics', 'm', new TaskFields('Meditate'), false, false, null, 0, null, true), 'dailyId' => 'd1']],
 			[['daily' => $daily, 'schedule' => $schedule, 'list' => $list]],
 			[['id' => 'd3', 'text' => 'Paused']],
+			[['task' => new NextcloudTask(7, 'p.ics', 'p', new TaskFields('Pay rent'), false, false, null, 0, null, true), 'schedule' => $schedule, 'approximate' => true]],
 		));
 
 		$this->assertSame([
 			'matched' => [['title' => 'Meditate', 'list' => 'Home']],
 			'to_nextcloud' => [['title' => 'Stretch', 'list' => 'Home']],
+			'to_habitica' => [['title' => 'Pay rent', 'list' => 'Home', 'approximate' => true]],
 			'never_due' => ['Paused'],
 		], $this->controller->preview()->getData());
 	}

@@ -69,6 +69,156 @@ final readonly class DailySchedule {
 	}
 
 	/**
+	 * The Schedule nearest to a Recurring Task's repeat rule. Habitica can't express every rule
+	 * (the last Friday of a month, only some months, several times a day, a series that ends); such
+	 * a rule gets the nearest Schedule, flagged approximate.
+	 *
+	 * @return array{schedule: self, approximate: bool}|null Null when the rule can't be read
+	 */
+	public static function fromRule(RepeatRule $repeat): ?array {
+		$start = self::date($repeat->start);
+		$parts = [];
+		foreach (explode(';', strtoupper(trim($repeat->rule))) as $part) {
+			[$key, $value] = array_pad(explode('=', $part, 2), 2, '');
+			if ($key !== '') {
+				$parts[$key] = $value;
+			}
+		}
+		$frequency = $parts['FREQ'] ?? '';
+		if ($start === null || $frequency === '') {
+			return null;
+		}
+		$approximate = $repeat->offset;
+		// Habitica has no end to a series and no way to narrow one down to some months, weeks or days of the year.
+		foreach (['COUNT', 'UNTIL', 'BYMONTH', 'BYYEARDAY', 'BYWEEKNO', 'BYSETPOS'] as $key) {
+			$approximate = $approximate || isset($parts[$key]);
+		}
+		$interval = (int)($parts['INTERVAL'] ?? '1');
+		$everyX = max(1, min(9999, $interval));
+		$approximate = $approximate || $everyX !== $interval;
+
+		/** @var list<array{int|null, string}> $byDay Ordinal and Habitica weekday key */
+		$byDay = [];
+		$weekdayKeys = array_flip(self::WEEKDAYS);
+		foreach (array_filter(explode(',', $parts['BYDAY'] ?? '')) as $day) {
+			if (preg_match('/^([+-]?\d{1,2})?(MO|TU|WE|TH|FR|SA|SU)$/', $day, $match) !== 1) {
+				$approximate = true;
+				continue;
+			}
+			$byDay[] = [$match[1] !== '' ? (int)$match[1] : null, $weekdayKeys[$match[2]]];
+		}
+		$byMonthDay = array_map('intval', array_filter(explode(',', $parts['BYMONTHDAY'] ?? '')));
+		$startKey = self::weekdayKey($start);
+		$startDay = (int)$start->format('j');
+
+		switch ($frequency) {
+			case 'DAILY':
+				if ($byDay !== []) {
+					// Some clients write "every weekday" as a daily rule narrowed to those days.
+					$approximate = $approximate || $everyX !== 1 || self::hasOrdinal($byDay) || $byMonthDay !== [];
+					return ['schedule' => new self('weekly', 1, self::weekStart($start, $parts['WKST'] ?? 'MO'), self::weekdays($byDay), [], []), 'approximate' => $approximate];
+				}
+				return ['schedule' => new self('daily', $everyX, $start, [], [], []), 'approximate' => $approximate || $byMonthDay !== []];
+			case 'WEEKLY':
+				$approximate = $approximate || self::hasOrdinal($byDay) || $byMonthDay !== [];
+				$weekdays = $byDay !== [] ? self::weekdays($byDay) : [$startKey];
+				// Habitica counts weeks in seven-day steps from its start, so start on the rule's first day of the week.
+				return ['schedule' => new self('weekly', $everyX, self::weekStart($start, $parts['WKST'] ?? 'MO'), $weekdays, [], []), 'approximate' => $approximate];
+			case 'MONTHLY':
+				if ($byDay !== []) {
+					$approximate = $approximate || $byMonthDay !== [];
+					$weeks = [];
+					foreach ($byDay as [$ordinal]) {
+						if ($ordinal === null) {
+							array_push($weeks, 0, 1, 2, 3, 4);
+						} elseif ($ordinal >= 1 && $ordinal <= 5) {
+							$weeks[] = $ordinal - 1;
+						} else {
+							// Counted from the end of the month: the last becomes the fourth, the one before it the third.
+							$approximate = true;
+							$weeks[] = max(0, min(3, 4 + $ordinal));
+						}
+					}
+					$weeks = array_values(array_unique($weeks));
+					sort($weeks);
+					$weekdays = self::weekdays($byDay);
+					// Habitica pairs every picked week with every picked day.
+					$approximate = $approximate || count($byDay) !== count($weeks) * count($weekdays) && !self::everyWeek($byDay);
+					return ['schedule' => new self('monthly', $everyX, $start, $weekdays, [], $weeks), 'approximate' => $approximate];
+				}
+				$days = [];
+				foreach ($byMonthDay as $day) {
+					if ($day >= 1 && $day <= 31) {
+						$days[] = $day;
+					} elseif ($day <= -1 && $day >= -31) {
+						$approximate = true;
+						$days[] = 32 + $day;
+					}
+				}
+				if ($days === []) {
+					$approximate = $approximate || $byMonthDay !== [];
+					$days = [$startDay];
+				}
+				$days = array_values(array_unique($days));
+				sort($days);
+				return ['schedule' => new self('monthly', $everyX, $start, [], $days, []), 'approximate' => $approximate];
+			case 'YEARLY':
+				$approximate = $approximate || $byDay !== [] || $byMonthDay !== [];
+				return ['schedule' => new self('yearly', $everyX, $start, [], [], []), 'approximate' => $approximate];
+			default:
+				// More often than once a day: Habitica expects it every day.
+				return ['schedule' => new self('daily', 1, $start, [], [], []), 'approximate' => true];
+		}
+	}
+
+	/**
+	 * The Schedule as the fields of a Habitica Daily.
+	 *
+	 * @param int $timezoneOffset Habitica's preferences.timezoneOffset
+	 * @return array<string, mixed>
+	 */
+	public function toDaily(int $timezoneOffset): array {
+		$repeat = [];
+		foreach (array_keys(self::WEEKDAY_NUMBERS) as $key) {
+			$repeat[$key] = in_array($key, $this->weekdays, true);
+		}
+		return [
+			'frequency' => $this->frequency,
+			'everyX' => $this->everyX,
+			// Midnight in the user's time zone, which is how Habitica reads it back.
+			'startDate' => gmdate('Y-m-d\TH:i:s.000\Z', $this->start->getTimestamp() + $timezoneOffset * 60),
+			'repeat' => $repeat,
+			'daysOfMonth' => $this->daysOfMonth,
+			'weeksOfMonth' => $this->weeksOfMonth,
+		];
+	}
+
+	/**
+	 * Tells Schedules apart by the days they are due. Start dates that only move a series along by
+	 * whole repeats, as completing a Recurring Task does, give the same fingerprint.
+	 */
+	public function fingerprint(): string {
+		$days = intdiv($this->start->getTimestamp(), 86400);
+		$months = (int)$this->start->format('Y') * 12 + (int)$this->start->format('n') - 1;
+		$phase = match ($this->frequency) {
+			'daily' => $days % $this->everyX,
+			'weekly' => $this->everyX > 1 ? $days % (7 * $this->everyX) : 0,
+			'monthly' => $months % $this->everyX,
+			'yearly' => $this->start->format('m-d') . '/' . ((int)$this->start->format('Y') % $this->everyX),
+		};
+		// Only the settings the frequency reads; Habitica keeps the others as they were last set.
+		$byWeek = $this->frequency === 'monthly' && $this->weeksOfMonth !== [];
+		return implode('|', [
+			$this->frequency,
+			$this->everyX,
+			$phase,
+			$this->frequency === 'weekly' || $byWeek ? implode(',', $this->weekdays) : '',
+			$this->frequency === 'monthly' && !$byWeek ? implode(',', $this->daysOfMonth) : '',
+			$byWeek ? implode(',', $this->weeksOfMonth) : '',
+		]);
+	}
+
+	/**
 	 * Whether the Daily is due on this day ("YYYY-MM-DD").
 	 */
 	public function isDueOn(string $day): bool {
@@ -139,6 +289,42 @@ final readonly class DailySchedule {
 				break;
 		}
 		return implode(';', $parts);
+	}
+
+	/**
+	 * @param list<array{int|null, string}> $byDay
+	 * @return list<string> Habitica repeat keys, in Monday-first order
+	 */
+	private static function weekdays(array $byDay): array {
+		$keys = array_column($byDay, 1);
+		return array_values(array_filter(array_keys(self::WEEKDAY_NUMBERS), fn (string $key): bool => in_array($key, $keys, true)));
+	}
+
+	/**
+	 * @param list<array{int|null, string}> $byDay
+	 */
+	private static function hasOrdinal(array $byDay): bool {
+		return array_filter($byDay, fn (array $day): bool => $day[0] !== null) !== [];
+	}
+
+	/**
+	 * @param list<array{int|null, string}> $byDay
+	 */
+	private static function everyWeek(array $byDay): bool {
+		return !self::hasOrdinal($byDay);
+	}
+
+	private static function weekdayKey(\DateTimeImmutable $date): string {
+		return array_search((int)$date->format('N'), self::WEEKDAY_NUMBERS, true) ?: 'm';
+	}
+
+	/**
+	 * The last day on or before $date that begins a week, by the rule's WKST.
+	 */
+	private static function weekStart(\DateTimeImmutable $date, string $weekStart): \DateTimeImmutable {
+		$key = array_flip(self::WEEKDAYS)[$weekStart] ?? 'm';
+		$back = ((int)$date->format('N') - self::WEEKDAY_NUMBERS[$key] + 7) % 7;
+		return $date->modify('-' . $back . ' days');
 	}
 
 	private function onWeekday(\DateTimeImmutable $date): bool {

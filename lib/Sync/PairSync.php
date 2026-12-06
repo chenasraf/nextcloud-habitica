@@ -136,6 +136,29 @@ class PairSync {
 	}
 
 	/**
+	 * The new Daily for a Recurring Task, with the List Tag of the list it is in. Its Schedule and
+	 * reminders are set separately.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public function newDaily(string $uid, NextcloudTask $task, string $listTagId): array {
+		$daily = TaskMapper::newTodo($task->withFields($task->fields->withOutline('')), $listTagId, $this->preferences->timezone($uid), null, $this->tagBooks[$uid] ?? null);
+		unset($daily['type'], $daily['date'], $daily['reminders']);
+		return $daily;
+	}
+
+	/**
+	 * The Daily update for $fields.
+	 *
+	 * @param list<string> $fields
+	 * @param array<array-key, mixed> $daily The Daily as it is
+	 * @return array<string, mixed>
+	 */
+	public function dailyUpdate(string $uid, TaskFields $values, array $fields, array $daily): array {
+		return TaskMapper::todoUpdate($values, $fields, $this->preferences->timezone($uid), $daily, null, $this->tagBooks[$uid] ?? null);
+	}
+
+	/**
 	 * @param array<array-key, mixed> $todo
 	 */
 	public function todoFields(string $uid, array $todo, ?Link $link = null): TaskFields {

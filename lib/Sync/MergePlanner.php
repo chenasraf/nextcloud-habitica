@@ -17,6 +17,7 @@ final class MergePlanner {
 	 * @param array<string, string> $baseline Field fingerprints as of the last sync
 	 * @param int $nextcloudModified When the task was last edited, as a Unix timestamp
 	 * @param int $habiticaModified When the To-Do was last edited, as a Unix timestamp
+	 * @param list<string> $fields Which of {@see TaskFields}' fields the pair shares
 	 */
 	public static function plan(
 		array $baseline,
@@ -24,6 +25,7 @@ final class MergePlanner {
 		int $nextcloudModified,
 		TaskFields $habitica,
 		int $habiticaModified,
+		array $fields = TaskFields::ALL,
 	): MergePlan {
 		$nextcloudHashes = $nextcloud->hashes();
 		$habiticaHashes = $habitica->hashes();
@@ -31,7 +33,7 @@ final class MergePlanner {
 		$merged = $nextcloud;
 		$toNextcloud = [];
 		$toHabitica = [];
-		foreach (TaskFields::ALL as $field) {
+		foreach ($fields as $field) {
 			if ($nextcloudHashes[$field] === $habiticaHashes[$field]) {
 				continue;
 			}

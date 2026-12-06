@@ -106,6 +106,13 @@ export default defineComponent({
           return t('habitica', 'Moved "{title}" to another task list', vars)
         case 'failed':
           return t('habitica', 'Could not sync: {title}', vars)
+        case 'approximated':
+          // TRANSLATORS: A Habitica Daily ("Daily" is a Habitica term) made from a repeating task Habitica cannot repeat exactly
+          return t(
+            'habitica',
+            'Habitica cannot repeat "{title}" exactly; its Daily is due on the nearest days it can',
+            vars,
+          )
         case 'missed':
           // TRANSLATORS: A Habitica Daily that was not done on the day it was due
           return t('habitica', 'Missed "{title}"', vars)

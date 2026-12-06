@@ -64,7 +64,19 @@ final class TaskMapper {
 			lastModified: $lastModified,
 			dueTime: $dueTime,
 			recurring: isset($todo->RRULE),
+			repeat: self::repeat($todo, $due, $tz),
 		);
+	}
+
+	private static function repeat(VTodo $todo, ?string $due, \DateTimeZone $tz): ?RepeatRule {
+		if (!isset($todo->RRULE)) {
+			return null;
+		}
+		$start = self::property($todo, 'DTSTART');
+		$startDay = $start instanceof DateTimeProperty
+			? \DateTimeImmutable::createFromInterface($start->getDateTime($tz))->setTimezone($tz)->format('Y-m-d')
+			: $due;
+		return $startDay !== null ? new RepeatRule((string)$todo->RRULE, $startDay, $due !== null && $due !== $startDay) : null;
 	}
 
 	/**

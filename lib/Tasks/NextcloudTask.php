@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace OCA\Habitica\Tasks;
 
+use OCA\Habitica\Sync\RepeatRule;
 use OCA\Habitica\Sync\TaskFields;
 
 /**
@@ -25,6 +26,8 @@ final readonly class NextcloudTask {
 		public ?string $dueTime = null,
 		/** Whether the task repeats (has a repeat rule): the Nextcloud side of a Daily */
 		public bool $recurring = false,
+		/** How the task repeats, when it has a rule that can be read */
+		public ?RepeatRule $repeat = null,
 	) {
 	}
 
@@ -33,7 +36,7 @@ final readonly class NextcloudTask {
 	}
 
 	public function withFields(TaskFields $fields): self {
-		return new self($this->calendarId, $this->objectUri, $this->uid, $fields, $this->completed, $this->cancelled, $this->parentUid, $this->lastModified, $this->dueTime, $this->recurring);
+		return new self($this->calendarId, $this->objectUri, $this->uid, $fields, $this->completed, $this->cancelled, $this->parentUid, $this->lastModified, $this->dueTime, $this->recurring, $this->repeat);
 	}
 
 	public function isSubtask(): bool {

@@ -14,6 +14,7 @@
             <ul class="items">
               <li v-for="(item, index) in group.items" :key="index">
                 {{ item.title }} <span v-if="item.list" class="muted">· {{ item.list }}</span>
+                <span v-if="item.note" class="muted">· {{ item.note }}</span>
               </li>
             </ul>
           </details>
@@ -53,8 +54,12 @@ import type { PreviewItem } from '@/components/SyncPreview.vue'
 export interface DailiesPreview {
   matched: PreviewItem[]
   to_nextcloud: PreviewItem[]
+  /** Repeating tasks that will get a Daily; an approximate one repeats in a way Habitica can't */
+  to_habitica: (PreviewItem & { approximate: boolean })[]
   never_due: string[]
 }
+
+type ReviewItem = PreviewItem & { note?: string }
 
 function errorMessage(e: unknown, fallback: string): string {
   const message = (e as { response?: { data?: { ocs?: { meta?: { message?: unknown } } } } })
@@ -80,11 +85,15 @@ export default defineComponent({
         cancel: t('habitica', 'Cancel'),
         loadErr: t('habitica', 'Could not work out what syncing Dailies would do.'),
         confirmErr: t('habitica', 'Could not start syncing Dailies. Please try again.'),
+        approximate: t(
+          'habitica',
+          'Habitica cannot repeat it exactly, so its Daily is due on the nearest days it can',
+        ),
       },
     }
   },
   computed: {
-    groups(): { key: string; label: string; items: PreviewItem[] }[] {
+    groups(): { key: string; label: string; items: ReviewItem[] }[] {
       const preview = this.preview
       if (!preview) {
         return []
@@ -109,6 +118,20 @@ export default defineComponent({
             preview.to_nextcloud.length,
           ),
           items: preview.to_nextcloud,
+        },
+        {
+          key: 'to-habitica',
+          label: n(
+            'habitica',
+            '%n repeating task will be added to Habitica as a Daily',
+            '%n repeating tasks will be added to Habitica as Dailies',
+            preview.to_habitica.length,
+          ),
+          items: preview.to_habitica.map((item) => ({
+            title: item.title,
+            list: item.list,
+            note: item.approximate ? this.strings.approximate : undefined,
+          })),
         },
         {
           key: 'never-due',

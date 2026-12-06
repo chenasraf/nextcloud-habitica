@@ -6,6 +6,10 @@
          timeoutForLargeTests="900"
          xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/9.3/phpunit.xsd"
          colors="true">
+  <php>
+    <!-- Nextcloud's debug mode keeps every query of the run in memory -->
+    <ini name="memory_limit" value="1G"/>
+  </php>
   <testsuites>
     <testsuite name="Habitica Tests">
       <directory suffix="Test.php">.</directory>

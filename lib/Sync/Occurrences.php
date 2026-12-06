@@ -140,6 +140,29 @@ final class Occurrences {
 	}
 
 	/**
+	 * Give the Task a new repeat rule, its current occurrence moved to $day, which must be a day
+	 * the rule picks since the rule counts from there.
+	 *
+	 * @param string $day A day as "YYYY-MM-DD"
+	 * @return string|null The updated object, or null when it has no current occurrence
+	 */
+	public static function reschedule(string $ics, string $rule, string $day, \DateTimeZone $tz, \DateTimeInterface $now): ?string {
+		[$calendar, $todo] = self::parse($ics) ?? [null, null];
+		$current = $todo !== null ? self::current($todo) : null;
+		if ($calendar === null || $todo === null || $current === null) {
+			return null;
+		}
+		self::shift($todo, self::daysBetween(self::day($current, $tz), $day), $tz);
+		$todo->remove('RRULE');
+		$todo->add('RRULE', $rule);
+		foreach (['LAST-MODIFIED', 'DTSTAMP'] as $name) {
+			$todo->remove($name);
+			$todo->add($name, $now);
+		}
+		return $calendar->serialize();
+	}
+
+	/**
 	 * The Task's last occurrence due before $day, counting from the one due on $from.
 	 */
 	private static function lastBefore(string $ics, string $from, string $day, \DateTimeZone $tz): ?string {

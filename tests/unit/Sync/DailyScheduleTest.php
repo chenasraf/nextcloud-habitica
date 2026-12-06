@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\Habitica\Tests\Unit\Sync;
 
 use OCA\Habitica\Sync\DailySchedule;
+use OCA\Habitica\Sync\RepeatRule;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Sabre\VObject\Recur\RRuleIterator;
@@ -150,5 +151,126 @@ class DailyScheduleTest extends TestCase {
 	#[DataProvider('neverDue')]
 	public function testDailiesThatAreNeverDueHaveNoSchedule(array $overrides): void {
 		$this->assertNull(DailySchedule::fromDaily(self::daily($overrides), self::OFFSET));
+	}
+
+	/**
+	 * @return list<string> The rule's occurrences from $start for $days days
+	 */
+	private static function occurrences(string $rule, string $start, int $days): array {
+		$from = new \DateTimeImmutable($start . ' 00:00:00', new \DateTimeZone('UTC'));
+		$end = $from->modify('+' . $days . ' days');
+		$found = [];
+		$iterator = new RRuleIterator($rule, $from);
+		while ($iterator->valid() && $iterator->current() < $end) {
+			$found[] = $iterator->current()->format('Y-m-d');
+			$iterator->next();
+		}
+		return $found;
+	}
+
+	public static function exactRules(): array {
+		// 2026-10-07 is a Wednesday.
+		return [
+			'every day' => ['FREQ=DAILY'],
+			'every third day' => ['FREQ=DAILY;INTERVAL=3'],
+			'weekdays written as a daily rule' => ['FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR'],
+			'weekly on its start day' => ['FREQ=WEEKLY'],
+			'every other week on two days' => ['FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE'],
+			'every other week, weeks starting on Sunday' => ['FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,WE,TH;WKST=SU'],
+			'monthly on its start date' => ['FREQ=MONTHLY'],
+			'monthly on two dates' => ['FREQ=MONTHLY;BYMONTHDAY=1,20'],
+			'every third month' => ['FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=7'],
+			'first and third Monday' => ['FREQ=MONTHLY;BYDAY=1MO,3MO'],
+			'fifth Friday' => ['FREQ=MONTHLY;BYDAY=5FR'],
+			'every Tuesday of the month' => ['FREQ=MONTHLY;BYDAY=TU'],
+			'yearly' => ['FREQ=YEARLY'],
+			'every other year' => ['FREQ=YEARLY;INTERVAL=2'],
+			'a time of day changes nothing' => ['FREQ=DAILY;BYHOUR=9;BYMINUTE=30'],
+		];
+	}
+
+	#[DataProvider('exactRules')]
+	public function testARuleHabiticaCanExpressGetsTheSameDays(string $rule): void {
+		$converted = DailySchedule::fromRule(new RepeatRule($rule, '2026-10-07'));
+
+		$this->assertNotNull($converted);
+		$this->assertFalse($converted['approximate']);
+		// A start the rule doesn't pick still counts as its first occurrence, so compare from the day after.
+		$fromRule = array_values(array_filter(self::occurrences($rule, '2026-10-07', 800), fn (string $day): bool => $day !== '2026-10-07'));
+		$this->assertSame($fromRule, self::dueDays($converted['schedule'], '2026-10-08', 799));
+	}
+
+	public static function approximateRules(): array {
+		$none = ['m' => false, 't' => false, 'w' => false, 'th' => false, 'f' => false, 's' => false, 'su' => false];
+		return [
+			'last Friday' => ['FREQ=MONTHLY;BYDAY=-1FR', ['frequency' => 'monthly', 'weeksOfMonth' => [3], 'repeat' => ['f' => true] + $none]],
+			'last day of the month' => ['FREQ=MONTHLY;BYMONTHDAY=-1', ['frequency' => 'monthly', 'daysOfMonth' => [31]]],
+			'only in summer' => ['FREQ=DAILY;BYMONTH=6,7,8', ['frequency' => 'daily']],
+			'hourly' => ['FREQ=HOURLY;INTERVAL=4', ['frequency' => 'daily']],
+			'ends after ten times' => ['FREQ=DAILY;COUNT=10', ['frequency' => 'daily']],
+			'ends on a date' => ['FREQ=WEEKLY;UNTIL=20270101T000000Z', ['frequency' => 'weekly', 'repeat' => ['w' => true] + $none]],
+			'first Monday and third Tuesday' => ['FREQ=MONTHLY;BYDAY=1MO,3TU', ['frequency' => 'monthly', 'weeksOfMonth' => [0, 2], 'repeat' => ['m' => true, 't' => true] + $none]],
+			'yearly on other days' => ['FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=1', ['frequency' => 'yearly']],
+			'the second-to-last weekday of the month' => ['FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-2', ['frequency' => 'monthly', 'weeksOfMonth' => [0, 1, 2, 3, 4], 'repeat' => ['m' => true, 't' => true, 'w' => true, 'th' => true, 'f' => true, 's' => false, 'su' => false]]],
+		];
+	}
+
+	#[DataProvider('approximateRules')]
+	public function testARuleHabiticaCannotExpressGetsTheNearestSchedule(string $rule, array $nearest): void {
+		$converted = DailySchedule::fromRule(new RepeatRule($rule, '2026-10-07'));
+
+		$this->assertNotNull($converted);
+		$this->assertTrue($converted['approximate']);
+		$expected = DailySchedule::fromDaily(self::daily(['startDate' => '2026-10-06T22:00:00.000Z'] + $nearest), self::OFFSET);
+		$this->assertNotNull($expected);
+		$this->assertSame($expected->fingerprint(), $converted['schedule']->fingerprint());
+	}
+
+	public function testATaskDueLaterThanItStartsIsApproximate(): void {
+		$converted = DailySchedule::fromRule(new RepeatRule('FREQ=WEEKLY', '2026-10-07', true));
+
+		$this->assertNotNull($converted);
+		$this->assertTrue($converted['approximate']);
+	}
+
+	public function testAnUnreadableRuleHasNoSchedule(): void {
+		$this->assertNull(DailySchedule::fromRule(new RepeatRule('INTERVAL=2', '2026-10-07')));
+		$this->assertNull(DailySchedule::fromRule(new RepeatRule('FREQ=DAILY', 'someday')));
+	}
+
+	/**
+	 * A Daily turned into a rule and back is the same Schedule, wherever the series has got to.
+	 */
+	#[DataProvider('schedules')]
+	public function testARuleWrittenForADailyReadsBackAsTheSameSchedule(array $overrides): void {
+		$schedule = self::schedule($overrides);
+
+		foreach (['2026-10-01', '2027-02-11', '2028-06-30'] as $from) {
+			$day = $schedule->dueOnOrAfter($from);
+			$this->assertNotNull($day);
+			$converted = DailySchedule::fromRule(new RepeatRule($schedule->repeatRule(), $day));
+			$this->assertNotNull($converted);
+			$this->assertFalse($converted['approximate']);
+			$this->assertSame($schedule->fingerprint(), $converted['schedule']->fingerprint(), $from);
+		}
+	}
+
+	#[DataProvider('schedules')]
+	public function testTheDailyFieldsReadBackAsTheSameSchedule(array $overrides): void {
+		$schedule = self::schedule($overrides);
+
+		$read = DailySchedule::fromDaily(self::daily($schedule->toDaily(self::OFFSET)), self::OFFSET);
+
+		$this->assertNotNull($read);
+		$this->assertSame($schedule->fingerprint(), $read->fingerprint());
+		$this->assertSame(self::dueDays($schedule, '2026-09-01', 400), self::dueDays($read, '2026-09-01', 400));
+	}
+
+	public function testSchedulesDueOnOtherDaysDiffer(): void {
+		$this->assertNotSame(
+			self::schedule(['frequency' => 'daily', 'everyX' => 2])->fingerprint(),
+			self::schedule(['frequency' => 'daily', 'everyX' => 2, 'startDate' => '2026-10-01T22:00:00.000Z'])->fingerprint(),
+		);
+		$this->assertNotSame(self::schedule([])->fingerprint(), self::schedule(['frequency' => 'daily'])->fingerprint());
 	}
 }

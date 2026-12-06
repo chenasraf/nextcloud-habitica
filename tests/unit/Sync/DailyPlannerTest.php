@@ -7,6 +7,7 @@ namespace OCA\Habitica\Tests\Unit\Sync;
 use OCA\Habitica\Db\SyncedList;
 use OCA\Habitica\Sync\DailyPlan;
 use OCA\Habitica\Sync\DailyPlanner;
+use OCA\Habitica\Sync\RepeatRule;
 use OCA\Habitica\Sync\TaskFields;
 use OCA\Habitica\Sync\TaskMapper;
 use OCA\Habitica\Tasks\NextcloudTask;
@@ -22,8 +23,8 @@ class DailyPlannerTest extends TestCase {
 		return $list;
 	}
 
-	private static function task(int $calendarId, string $title, bool $recurring = true, int $modified = 0, bool $completed = false, ?string $parent = null): NextcloudTask {
-		return new NextcloudTask($calendarId, strtolower(str_replace(' ', '-', $title)) . "-$modified.ics", "uid-$title-$modified", new TaskFields($title), $completed, false, $parent, $modified, null, $recurring);
+	private static function task(int $calendarId, string $title, bool $recurring = true, int $modified = 0, bool $completed = false, ?string $parent = null, string $rule = 'FREQ=DAILY'): NextcloudTask {
+		return new NextcloudTask($calendarId, strtolower(str_replace(' ', '-', $title)) . "-$modified.ics", "uid-$title-$modified", new TaskFields($title), $completed, false, $parent, $modified, null, $recurring, $recurring ? new RepeatRule($rule, '2026-10-01') : null);
 	}
 
 	/**
@@ -139,5 +140,37 @@ class DailyPlannerTest extends TestCase {
 		]);
 
 		$this->assertSame(['matched' => ['Meditate=d2', 'Meditate=d1'], 'toNextcloud' => ['Meditate@1'], 'neverDue' => []], self::summary($plan));
+	}
+
+	public function testRecurringTasksWithoutADailyGetOne(): void {
+		$plan = self::plan([self::list(1, 'tag-1', default: true), self::list(2, 'tag-2', active: false)], [
+			self::task(1, 'Meditate'),
+			self::task(1, 'Physio', rule: 'FREQ=WEEKLY;BYDAY=MO,TH'),
+			self::task(1, 'Pay rent', rule: 'FREQ=MONTHLY;BYDAY=-1FR'),
+			self::task(1, 'Buy milk', recurring: false),
+			self::task(1, 'Done', completed: true),
+			self::task(2, 'Not synced yet'),
+		], [self::daily('d1', 'Meditate')]);
+
+		$this->assertSame(['Meditate=d1'], self::summary($plan)['matched']);
+		$this->assertEquals(
+			['Physio' => false, 'Pay rent' => true],
+			array_combine(
+				array_map(fn (array $t) => $t['task']->fields->title, $plan->toHabitica),
+				array_map(fn (array $t) => $t['approximate'], $plan->toHabitica),
+			),
+		);
+		$this->assertSame(['monthly', 'weekly'], array_map(fn (array $t) => $t['schedule']->frequency, $plan->toHabitica));
+	}
+
+	public function testATaskGoesBackToTheDailyTheAppMadeForIt(): void {
+		$task = self::task(1, 'Physio');
+		$plan = self::plan([self::list(1, 'tag-1', default: true)], [$task], [
+			self::daily('d1', 'Physio (renamed)', ['alias' => TaskMapper::alias($task->uid)]),
+			self::daily('d2', 'Physio'),
+		]);
+
+		$this->assertSame(['matched' => ['Physio=d1'], 'toNextcloud' => ['Physio@1'], 'neverDue' => []], self::summary($plan));
+		$this->assertSame([], $plan->toHabitica);
 	}
 }

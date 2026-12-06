@@ -221,7 +221,8 @@ class SyncRunner {
 		}
 
 		// Dailies go first so a Recurring Task they link is not given a To-Do of its own.
-		if ($this->preferences->dailies($uid)) {
+		$dailies = $this->preferences->dailies($uid);
+		if ($dailies) {
 			try {
 				$this->dailies->pass($uid, $this->habitica, $credentials, $state, $tasks, $result);
 			} catch (InvalidCredentialsException $e) {
@@ -231,7 +232,7 @@ class SyncRunner {
 				$result->fail('Dailies: ' . $e->getMessage());
 			}
 		}
-		$this->pushNewTasks($uid, $credentials, $state, $tasks, $subtasks, $result);
+		$this->pushNewTasks($uid, $credentials, $state, $tasks, $subtasks, $result, $dailies);
 		$this->pullTodos($uid, $credentials, $state, $result);
 		$this->mergeLinked($uid, $credentials, $state, $tasks, $subtasks, $result);
 
@@ -354,8 +355,9 @@ class SyncRunner {
 	 *
 	 * @param list<NextcloudTask> $tasks Every task in the active Synced Lists
 	 * @param array<int, Subtasks> $subtasks By task list
+	 * @param bool $dailies Whether Dailies sync, so a Recurring Task is a Daily's and never a To-Do's
 	 */
-	private function pushNewTasks(string $uid, Credentials $credentials, SyncState $state, array $tasks, array $subtasks, SyncResult $result): void {
+	private function pushNewTasks(string $uid, Credentials $credentials, SyncState $state, array $tasks, array $subtasks, SyncResult $result, bool $dailies): void {
 		$tagByCalendar = [];
 		foreach ($state->lists as $list) {
 			$tagByCalendar[$list->getCalendarId()] = $list->getListTagId();
@@ -363,7 +365,7 @@ class SyncRunner {
 
 		foreach ($tasks as $task) {
 			$listTagId = $tagByCalendar[$task->calendarId] ?? null;
-			if ($listTagId === null || !$task->isOpen() || $task->isSubtask() || $task->fields->title === '') {
+			if ($listTagId === null || !$task->isOpen() || $task->isSubtask() || $task->fields->title === '' || ($dailies && $task->recurring)) {
 				continue;
 			}
 			if ($state->linkForTask($task->calendarId, $task->objectUri) !== null) {

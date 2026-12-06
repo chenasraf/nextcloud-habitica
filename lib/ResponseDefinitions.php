@@ -99,7 +99,14 @@ namespace OCA\Habitica;
  * @psalm-type HabiticaDailiesPreview = array{
  *   matched: list<HabiticaPreviewItem>,
  *   to_nextcloud: list<HabiticaPreviewItem>,
+ *   to_habitica: list<HabiticaDailyPreviewItem>,
  *   never_due: list<string>,
+ * }
+ *
+ * @psalm-type HabiticaDailyPreviewItem = array{
+ *   title: string,
+ *   list: string,
+ *   approximate: bool,
  * }
  *
  * @psalm-type HabiticaPreviewItem = array{

@@ -16,6 +16,7 @@ use OCA\Habitica\Service\CreatedTags;
 use OCA\Habitica\Service\CredentialStore;
 use OCA\Habitica\Service\UserPreferences;
 use OCA\Habitica\Sync\ChecklistSync;
+use OCA\Habitica\Sync\DailySchedule;
 use OCA\Habitica\Sync\DailySync;
 use OCA\Habitica\Sync\PairSync;
 use OCA\Habitica\Sync\SyncRunner;
@@ -1051,7 +1052,8 @@ class SyncRunnerTest extends TestCase {
 	private function linkedEveryDayDaily(): void {
 		$this->turnOnDailies();
 		$this->addTask($this->calendarId, 'mine', "SUMMARY:Stretch\r\nDTSTART;VALUE=DATE:20270115\r\nDUE;VALUE=DATE:20270115\r\nRRULE:FREQ=DAILY");
-		$this->addDaily('d1', 'Stretch', ['frequency' => 'daily']);
+		// Trivial, as the task has no priority.
+		$this->addDaily('d1', 'Stretch', ['frequency' => 'daily', 'priority' => 0.1]);
 		$this->runner()->run(self::UID);
 		$this->assertCount(1, $this->links->findForUser(self::UID));
 	}
@@ -1132,7 +1134,7 @@ class SyncRunnerTest extends TestCase {
 	public function testATickOnADailyNotDueYetLeavesItsTaskAlone(): void {
 		$this->turnOnDailies();
 		$this->addTask($this->calendarId, 'mine', "SUMMARY:Therapy\r\nDTSTART;VALUE=DATE:20270121\r\nDUE;VALUE=DATE:20270121\r\nRRULE:FREQ=WEEKLY;BYDAY=TH");
-		$this->addDaily('d1', 'Therapy');
+		$this->addDaily('d1', 'Therapy', ['priority' => 0.1]);
 		$this->runner()->run(self::UID);
 		$this->habitica->dailies['d1']['completed'] = true;
 
@@ -1355,5 +1357,148 @@ class SyncRunnerTest extends TestCase {
 
 		$this->assertStringContainsString("DUE;VALUE=DATE:20270115\r\n", $this->mineObject());
 		$this->assertSame([], $this->activity());
+	}
+	/**
+	 * @return array<string, mixed> The one Daily the app created
+	 */
+	private function createdDaily(): array {
+		$created = array_values(array_filter($this->habitica->dailies, fn (array $daily): bool => str_starts_with((string)$daily['id'], 'daily-')));
+		$this->assertCount(1, $created);
+		return $created[0];
+	}
+
+	public function testARecurringTaskBecomesADailyDueOnTheSameDays(): void {
+		$this->turnOnDailies();
+		// Monday 2027-01-11
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Physio\r\nDESCRIPTION:Knee exercises\r\nDTSTART;VALUE=DATE:20270111\r\nDUE;VALUE=DATE:20270111\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,TH");
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(1, $result->createdInHabitica);
+		$this->assertSame([], $this->habitica->todos);
+		$daily = $this->createdDaily();
+		$this->assertSame('Physio', $daily['text']);
+		$this->assertSame('Knee exercises', $daily['notes']);
+		$this->assertSame(TaskMapper::alias('mine'), $daily['alias']);
+		$this->assertNotEmpty($daily['tags']);
+		$schedule = DailySchedule::fromDaily($daily, -120);
+		$this->assertNotNull($schedule);
+		$this->assertSame(['2027-01-11', '2027-01-14', '2027-01-18', '2027-01-21'], array_values(array_filter(
+			['2027-01-10', '2027-01-11', '2027-01-12', '2027-01-13', '2027-01-14', '2027-01-15', '2027-01-16', '2027-01-17', '2027-01-18', '2027-01-19', '2027-01-20', '2027-01-21'],
+			fn (string $day): bool => $schedule->isDueOn($day),
+		)));
+		$links = $this->links->findForUser(self::UID);
+		$this->assertCount(1, $links);
+		$this->assertTrue($links[0]->isDaily());
+		$this->assertSame(['added_to_habitica: Physio'], $this->activity());
+	}
+
+	public function testANewDailyIsLeftAloneOnTheNextSync(): void {
+		$this->turnOnDailies();
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Physio\r\nDTSTART;VALUE=DATE:20270118\r\nDUE;VALUE=DATE:20270118\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,TH");
+		$this->runner()->run(self::UID);
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(0, $result->updatedInHabitica);
+		$this->assertSame(0, $result->updatedInNextcloud);
+		$this->assertSame([], $this->habitica->dailyUpdates);
+	}
+
+	public function testARecurringTaskIsNeverAToDoWhileDailiesSync(): void {
+		$this->turnOnDailies();
+		$this->habitica->failingTitles = ['Physio'];
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Physio\r\nDTSTART;VALUE=DATE:20270118\r\nRRULE:FREQ=WEEKLY");
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertCount(1, $result->errors);
+		$this->assertSame([], $this->habitica->todos);
+	}
+
+	public function testARuleHabiticaCannotExpressKeepsItsRuleAndIsNotedOnce(): void {
+		$this->turnOnDailies();
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Pay rent\r\nDTSTART;VALUE=DATE:20270129\r\nDUE;VALUE=DATE:20270129\r\nRRULE:FREQ=MONTHLY;BYDAY=-1FR");
+
+		$this->runner()->run(self::UID);
+		$this->runner()->run(self::UID);
+		$this->runner()->run(self::UID);
+
+		$daily = $this->createdDaily();
+		$this->assertSame('monthly', $daily['frequency']);
+		$this->assertSame([3], $daily['weeksOfMonth']);
+		$this->assertStringContainsString("RRULE:FREQ=MONTHLY;BYDAY=-1FR\r\n", $this->mineObject());
+		$this->assertSame([], $this->habitica->dailyUpdates);
+		$this->assertSame(['added_to_habitica: Pay rent', 'approximated: Pay rent'], $this->activity());
+	}
+
+	public function testAScheduleEditedInHabiticaRewritesTheRule(): void {
+		$this->turnOnDailies();
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Physio\r\nDTSTART;VALUE=DATE:20270118\r\nDUE;VALUE=DATE:20270118\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,TH");
+		$this->runner()->run(self::UID);
+		$id = (string)$this->createdDaily()['id'];
+		$this->habitica->dailies[$id]['repeat'] = ['m' => false, 't' => true, 'w' => false, 'th' => false, 'f' => true, 's' => false, 'su' => false];
+
+		$this->runner()->run(self::UID);
+
+		$ics = $this->mineObject();
+		$this->assertStringContainsString('BYDAY=TU,FR', $ics);
+		// The first Tuesday or Friday from the task's Monday.
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270119\r\n", $ics);
+		$this->assertStringContainsString("DTSTART;VALUE=DATE:20270119\r\n", $ics);
+		$this->assertSame([], $this->habitica->dailyUpdates);
+		// Moving the task to the new schedule isn't a tick.
+		$this->runner()->run(self::UID);
+		$this->assertSame([], $this->habitica->scores);
+	}
+
+	public function testAnApproximateRuleGivesWayToAScheduleEditedInHabitica(): void {
+		$this->turnOnDailies();
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Pay rent\r\nDTSTART;VALUE=DATE:20270129\r\nDUE;VALUE=DATE:20270129\r\nRRULE:FREQ=MONTHLY;BYDAY=-1FR");
+		$this->runner()->run(self::UID);
+		$id = (string)$this->createdDaily()['id'];
+		$this->habitica->dailies[$id] = ['weeksOfMonth' => [], 'daysOfMonth' => [28]] + $this->habitica->dailies[$id];
+
+		$this->runner()->run(self::UID);
+
+		$this->assertStringContainsString("RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=28\r\n", $this->mineObject());
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270228\r\n", $this->mineObject());
+	}
+
+	public function testARuleEditedInNextcloudUpdatesTheSchedule(): void {
+		$this->turnOnDailies();
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Physio\r\nDTSTART;VALUE=DATE:20270118\r\nDUE;VALUE=DATE:20270118\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,TH");
+		$this->runner()->run(self::UID);
+		$id = (string)$this->createdDaily()['id'];
+		$this->editTask($this->calendarId, 'mine', "SUMMARY:Physio\r\nDTSTART;VALUE=DATE:20270118\r\nDUE;VALUE=DATE:20270118\r\nRRULE:FREQ=DAILY;INTERVAL=2");
+
+		$this->runner()->run(self::UID);
+
+		$this->assertSame([$id], $this->habitica->dailyUpdates);
+		$this->assertSame('daily', $this->habitica->dailies[$id]['frequency']);
+		$this->assertSame(2, $this->habitica->dailies[$id]['everyX']);
+		$this->assertStringContainsString("RRULE:FREQ=DAILY;INTERVAL=2\r\n", $this->mineObject());
+	}
+
+	public function testTitlesAndNotesSyncBothWaysForDailies(): void {
+		$this->linkedEveryDayDaily();
+		$this->habitica->dailies['d1']['text'] = 'Stretch well';
+		$this->editTask($this->calendarId, 'mine', "SUMMARY:Stretch\r\nDESCRIPTION:Ten minutes\r\nDTSTART;VALUE=DATE:20270115\r\nDUE;VALUE=DATE:20270115\r\nRRULE:FREQ=DAILY");
+
+		$this->runner()->run(self::UID);
+
+		$this->assertStringContainsString("SUMMARY:Stretch well\r\n", $this->mineObject());
+		$this->assertSame('Ten minutes', $this->habitica->dailies['d1']['notes']);
+		$this->assertSame([], $this->habitica->scores);
+	}
+
+	public function testALinkedDailysScheduleStandsWhenItsHistoryIsUnknown(): void {
+		$this->linkedEveryDayDaily();
+		$this->habitica->dailies['d1']['everyX'] = 3;
+
+		$this->runner()->run(self::UID);
+
+		$this->assertSame([], $this->habitica->dailyUpdates);
+		$this->assertStringContainsString("RRULE:FREQ=DAILY;INTERVAL=3\r\n", $this->mineObject());
 	}
 }

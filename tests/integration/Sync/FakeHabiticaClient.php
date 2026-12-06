@@ -125,6 +125,25 @@ class FakeHabiticaClient extends HabiticaClient {
 		return ['delta' => $sign] + $this->stats;
 	}
 
+	/** @var list<string> IDs of Dailies updated */
+	public array $dailyUpdates = [];
+
+	public function createDaily(Credentials $credentials, array $daily): array {
+		if (in_array($daily['text'] ?? null, $this->failingTitles, true)) {
+			throw new HabiticaException('Task text too long', 400);
+		}
+		$id = 'daily-' . $this->nextId++;
+		$this->dailies[$id] = ['id' => $id, 'type' => 'daily', 'completed' => false, 'updatedAt' => $this->now] + $daily;
+		return $this->dailies[$id];
+	}
+
+	public function updateDaily(Credentials $credentials, string $dailyId, array $changes): void {
+		$this->dailyUpdates[] = $dailyId;
+		if (isset($this->dailies[$dailyId])) {
+			$this->dailies[$dailyId] = ['updatedAt' => $this->now] + $changes + $this->dailies[$dailyId];
+		}
+	}
+
 	public function scoreDaily(Credentials $credentials, string $dailyId): array {
 		$this->scores[] = 'up:' . $dailyId;
 		$this->dailies[$dailyId]['completed'] = true;

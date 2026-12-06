@@ -258,6 +258,7 @@
                 "required": [
                     "matched",
                     "to_nextcloud",
+                    "to_habitica",
                     "never_due"
                 ],
                 "properties": {
@@ -273,11 +274,36 @@
                             "$ref": "#/components/schemas/PreviewItem"
                         }
                     },
+                    "to_habitica": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/DailyPreviewItem"
+                        }
+                    },
                     "never_due": {
                         "type": "array",
                         "items": {
                             "type": "string"
                         }
+                    }
+                }
+            },
+            "DailyPreviewItem": {
+                "type": "object",
+                "required": [
+                    "title",
+                    "list",
+                    "approximate"
+                ],
+                "properties": {
+                    "title": {
+                        "type": "string"
+                    },
+                    "list": {
+                        "type": "string"
+                    },
+                    "approximate": {
+                        "type": "boolean"
                     }
                 }
             },

@@ -25,9 +25,15 @@ use Psr\Log\LoggerInterface;
 
 /**
  * The Dailies part of a sync pass: links Dailies to same-titled Recurring Tasks, gives every other
- * Daily a Recurring Task of its own, and keeps each pair in step as either side is ticked off.
+ * Daily a Recurring Task of its own and every other Recurring Task a Daily, and keeps each pair in
+ * step, field by field and as either side is ticked off.
  */
 class DailySync {
+	/** The fields a Daily shares with its task, besides its Schedule */
+	private const FIELDS = [TaskFields::TITLE, TaskFields::NOTES, TaskFields::DIFFICULTY, TaskFields::CATEGORIES];
+	/** The Schedule's fingerprint in a Link's Baseline */
+	private const SCHEDULE = 'schedule';
+
 	public function __construct(
 		private PairSync $pairs,
 		private LinkMapper $links,
@@ -55,7 +61,7 @@ class DailySync {
 	 * @throws HabiticaException
 	 */
 	public function pass(string $uid, HabiticaClient $habitica, Credentials $credentials, SyncState $state, array $tasks, SyncResult $result): void {
-		['plan' => $plan, 'dailies' => $dailies, 'today' => $today, 'tickDay' => $tickDay] = $this->load($habitica, $credentials, $state, $tasks);
+		['plan' => $plan, 'dailies' => $dailies, 'today' => $today, 'tickDay' => $tickDay, 'offset' => $offset] = $this->load($habitica, $credentials, $state, $tasks);
 		$tz = $this->preferences->timezone($uid);
 		$now = \DateTimeImmutable::createFromFormat('U', (string)$this->timeFactory->getTime()) ?: new \DateTimeImmutable();
 
@@ -71,6 +77,7 @@ class DailySync {
 			}
 			try {
 				$this->completion($uid, $habitica, $credentials, $link, $task, $daily, $today, $tickDay, $tz, $now, $result);
+				$this->merge($uid, $habitica, $credentials, $link, $task, $daily, $offset, $today, $tz, $now, $result);
 			} catch (InvalidCredentialsException $e) {
 				throw $e;
 			} catch (\Exception $e) {
@@ -111,11 +118,140 @@ class DailySync {
 				continue;
 			}
 			$link = $this->pairs->link($uid, $list->getCalendarId(), $objectUri, $taskUid, $dailyId, $fields, null, Link::TYPE_DAILY);
+			$link->setBaselineHashes([self::SCHEDULE => $schedule->fingerprint()] + $link->baselineHashes());
 			$this->remember($link, $ics, $tz);
 			$state->addDailyLink($link);
 			$result->createdInNextcloud++;
 			$this->activity->record($uid, Activity::ADDED_FROM_HABITICA, $fields->title);
 		}
+
+		$listTags = [];
+		foreach ($state->lists as $list) {
+			$listTags[$list->getCalendarId()] = $list->getListTagId();
+		}
+		foreach ($plan->toHabitica as ['task' => $task, 'schedule' => $schedule, 'approximate' => $approximate]) {
+			$listTagId = $listTags[$task->calendarId] ?? null;
+			if ($listTagId === null) {
+				continue;
+			}
+			try {
+				$created = $habitica->createDaily($credentials, $this->pairs->newDaily($uid, $task, $listTagId) + $schedule->toDaily($offset));
+			} catch (InvalidCredentialsException $e) {
+				throw $e;
+			} catch (HabiticaException $e) {
+				$this->logger->warning('Could not create a Habitica Daily for a recurring task', ['uid' => $uid, 'exception' => $e]);
+				$result->fail($task->fields->title . ': ' . $e->getMessage());
+				continue;
+			}
+			$link = $this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, Json::stringAt($created, 'id') ?? '', $task->fields->withOutline(''), null, Link::TYPE_DAILY);
+			$link->setBaselineHashes([self::SCHEDULE => $schedule->fingerprint()] + $link->baselineHashes());
+			$this->remember($link, $this->taskLists->taskData($task->calendarId, $task->objectUri), $tz);
+			$state->addDailyLink($link);
+			$result->createdInHabitica++;
+			$this->activity->record($uid, Activity::ADDED_TO_HABITICA, $task->fields->title);
+			if ($approximate) {
+				$this->noteApproximate($uid, $link, $task->fields->title);
+			}
+		}
+	}
+
+	/**
+	 * Bring a Daily and its task in step field by field (ADR 0003), the Schedule among them. A rule
+	 * Habitica can't express keeps its place in the task: the Daily gets the nearest Schedule, and
+	 * only a Schedule changed in Habitica rewrites the rule.
+	 *
+	 * @param array<array-key, mixed> $daily
+	 * @throws HabiticaException
+	 * @throws \RuntimeException The task could not be read back for updating
+	 */
+	private function merge(string $uid, HabiticaClient $habitica, Credentials $credentials, Link $link, NextcloudTask $task, array $daily, int $offset, string $today, \DateTimeZone $tz, \DateTimeImmutable $now, SyncResult $result): void {
+		if ($task->cancelled || !$task->isOpen()) {
+			return;
+		}
+		$baseline = $link->baselineHashes();
+		$dailyModified = TaskMapper::todoModified($daily);
+		$plan = MergePlanner::plan($baseline, $task->fields->withOutline(''), $task->lastModified, $this->pairs->todoFields($uid, $daily)->withOutline(''), $dailyModified, self::FIELDS);
+
+		$ours = $task->repeat !== null ? DailySchedule::fromRule($task->repeat) : null;
+		$theirs = DailySchedule::fromDaily($daily, $offset);
+		$scheduleHash = $baseline[self::SCHEDULE] ?? null;
+		$toNextcloud = null;
+		$toHabitica = null;
+		$wrote = false;
+		if ($ours !== null && $theirs !== null) {
+			$oursHash = $ours['schedule']->fingerprint();
+			$theirsHash = $theirs->fingerprint();
+			if ($oursHash !== $theirsHash) {
+				// Without a Baseline, Habitica's Schedule stands, unless the task's rule is one
+				// Habitica can't express: that rule stays and the Daily gets the nearest Schedule.
+				$base = $scheduleHash ?? ($ours['approximate'] ? $theirsHash : $oursHash);
+				$oursChanged = $oursHash !== $base;
+				$theirsChanged = $theirsHash !== $base;
+				$habiticaWins = match (true) {
+					$theirsChanged && !$oursChanged => true,
+					$oursChanged && !$theirsChanged => false,
+					default => $dailyModified > $task->lastModified,
+				};
+				if ($habiticaWins) {
+					$toNextcloud = $theirs;
+				} else {
+					$toHabitica = $ours['schedule'];
+				}
+			}
+			$scheduleHash = $toNextcloud !== null ? $theirsHash : $oursHash;
+			if ($ours['approximate'] && $toNextcloud === null) {
+				$this->noteApproximate($uid, $link, $plan->merged->title);
+			}
+		}
+
+		if ($plan->nextcloud !== [] || $toNextcloud !== null) {
+			$ics = $this->taskLists->taskData($task->calendarId, $task->objectUri) ?? throw new \RuntimeException('The task could not be read');
+			if ($plan->nextcloud !== []) {
+				$ics = TaskMapper::applyToVTodo($ics, $plan->merged, $plan->nextcloud, $now, $tz, $this->preferences->difficultyMap($uid)) ?? throw new \RuntimeException('The task could not be read');
+			}
+			if ($toNextcloud !== null) {
+				$current = Occurrences::currentDay($ics, $tz) ?? $today;
+				$day = $toNextcloud->dueOnOrAfter($current) ?? $current;
+				$ics = Occurrences::reschedule($ics, $toNextcloud->repeatRule(), $day, $tz, $now) ?? throw new \RuntimeException('The task could not be read');
+			}
+			$this->taskLists->updateTask($task->calendarId, $task->objectUri, $ics);
+			$result->updatedInNextcloud++;
+			// The app's own write isn't a tick.
+			$link->setDailyState(['seen' => Occurrences::read($ics, $tz)] + $link->dailyState());
+			$wrote = true;
+		}
+
+		$update = $plan->habitica !== [] ? $this->pairs->dailyUpdate($uid, $plan->merged, $plan->habitica, $daily) : [];
+		if ($toHabitica !== null) {
+			$update += $toHabitica->toDaily($offset);
+		}
+		if ($update !== []) {
+			$habitica->updateDaily($credentials, (string)$link->getHabiticaId(), $update);
+			$result->updatedInHabitica++;
+		}
+
+		$hashes = $plan->merged->hashes();
+		if ($scheduleHash !== null) {
+			$hashes = [self::SCHEDULE => $scheduleHash] + $hashes;
+		}
+		if ($hashes !== $baseline || $wrote) {
+			$link->setBaselineHashes($hashes);
+			$link->setSyncedAt($this->timeFactory->getTime());
+			$this->links->update($link);
+		}
+	}
+
+	/**
+	 * Say once per Link that the Daily's Schedule only approximates the task's rule.
+	 */
+	private function noteApproximate(string $uid, Link $link, string $title): void {
+		$state = $link->dailyState();
+		if ($state['approximate']) {
+			return;
+		}
+		$link->setDailyState(['approximate' => true] + $state);
+		$this->links->update($link);
+		$this->activity->record($uid, Activity::APPROXIMATED, $title);
 	}
 
 	/**
@@ -125,7 +261,7 @@ class DailySync {
 		if ($ics === null) {
 			return;
 		}
-		$link->setDailyState(['day' => null, 'from' => null, 'to' => null, 'held' => null, 'missed' => null, 'seen' => Occurrences::read($ics, $tz)]);
+		$link->setDailyState(['day' => null, 'from' => null, 'to' => null, 'held' => null, 'missed' => null, 'approximate' => false, 'seen' => Occurrences::read($ics, $tz)]);
 		$this->links->update($link);
 	}
 
@@ -154,7 +290,7 @@ class DailySync {
 				$result->completedInHabitica++;
 				$completed = true;
 			}
-			$state = ['day' => $tickDay, 'from' => null, 'to' => null, 'held' => null, 'missed' => $state['missed'], 'seen' => $state['seen']];
+			$state = ['day' => $tickDay, 'from' => null, 'to' => null, 'held' => null] + $state;
 		}
 		$doneToday = $state['day'] === $tickDay;
 		$ticked = Occurrences::tickedOn($state['seen'], $reading, $ics, $tz);
@@ -170,7 +306,7 @@ class DailySync {
 					$this->pairs->scoreDaily($habitica, $credentials, $uid, (string)$link->getHabiticaId(), $task->fields->title);
 					$result->completedInHabitica++;
 				}
-				$state = ['day' => $tickDay, 'from' => null, 'to' => null, 'held' => $state['held'], 'missed' => $state['missed'], 'seen' => $state['seen']];
+				$state = ['day' => $tickDay, 'from' => null, 'to' => null] + $state;
 			}
 		} elseif ($completed && !$doneToday) {
 			// A task already showing a later occurrence has nothing left to complete.
@@ -181,7 +317,7 @@ class DailySync {
 				$this->activity->record($uid, Activity::COMPLETED, $task->fields->title);
 				$reading = Occurrences::read($moved['ics'], $tz);
 			}
-			$state = ['day' => $tickDay, 'from' => $moved['from'] ?? null, 'to' => $moved['to'] ?? null, 'held' => $state['held'], 'missed' => $state['missed'], 'seen' => $state['seen']];
+			$state = ['day' => $tickDay, 'from' => $moved['from'] ?? null, 'to' => $moved['to'] ?? null] + $state;
 		} elseif (!$completed && $doneToday) {
 			if ($state['from'] !== null && $reading['current'] === $state['to']) {
 				$restored = Occurrences::moveTo($ics, $state['from'], $tz, $now) ?? throw new \RuntimeException('The task could not be read');
@@ -189,7 +325,7 @@ class DailySync {
 				$result->updatedInNextcloud++;
 				$reading = Occurrences::read($restored, $tz);
 			}
-			$state = ['day' => null, 'from' => null, 'to' => null, 'held' => $state['held'], 'missed' => $state['missed'], 'seen' => $state['seen']];
+			$state = ['day' => null, 'from' => null, 'to' => null] + $state;
 		} elseif (!$completed && !$reading['done'] && $reading['current'] !== null && $reading['current'] < $tickDay && $reading['current'] !== $state['missed']) {
 			// Habitica's reset has passed the occurrence without a tick: it counted the Daily as missed.
 			$state['missed'] = $reading['current'];
@@ -215,8 +351,8 @@ class DailySync {
 
 	/**
 	 * @param list<NextcloudTask> $tasks
-	 * @return array{plan: DailyPlan, dailies: array<string, array<array-key, mixed>>, today: string, tickDay: string}
-	 *                                                                                                                 Every Daily by ID; today's Habitica Day by the clock, and the one ticks count for
+	 * @return array{plan: DailyPlan, dailies: array<string, array<array-key, mixed>>, today: string, tickDay: string, offset: int}
+	 *                                                                                                                              Every Daily by ID; today's Habitica Day by the clock, the one ticks count for, and Habitica's time zone offset
 	 * @throws HabiticaException
 	 */
 	private function load(HabiticaClient $habitica, Credentials $credentials, SyncState $state, array $tasks): array {
@@ -241,6 +377,7 @@ class DailySync {
 			'dailies' => $dailies,
 			'today' => HabiticaDay::at($time, $settings['timezoneOffset'], $settings['dayStart']),
 			'tickDay' => HabiticaDay::current($time, $settings['lastCron'], $settings['timezoneOffset'], $settings['dayStart']),
+			'offset' => $settings['timezoneOffset'],
 		];
 	}
 }

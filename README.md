@@ -12,7 +12,7 @@ and Habitica hands out the experience and gold for it.
 Habitica Sync is an independent project, not affiliated with or endorsed by HabitRPG, Inc., the
 makers of Habitica.
 
-![The Habitica Sync dashboard in Nextcloud](promo.png)
+![The Habitica Sync dashboard in Nextcloud](screenshots/dashboard-v1.1.0.png)
 
 - [Features](#features)
 - [Installation](#installation)
@@ -32,6 +32,9 @@ makers of Habitica.
   by title and what will be created on each side.
 - **Recent activity** on the Sync page: what was added, removed or moved, and the XP and gold each
   completed task earned — level-ups included.
+
+  ![The Sync page with recent activity](screenshots/sync-v1.1.0.png)
+
 - **Your rules for difficulty.** Choose how Nextcloud priorities translate to Habitica difficulty
   and back.
 - **Due-time reminders.** Optionally have Habitica remind you at a task's due time when the task has
@@ -63,7 +66,9 @@ The app requires:
 4. Open the **Sync** page. Click **Review the first sync** to see what will be matched and created,
    then **Start syncing**.
 
-![Habitica Sync settings in Nextcloud](screenshots/settings.png)
+![Setting up Habitica Sync in Nextcloud](screenshots/setup-v1.1.0.png)
+
+![Habitica Sync settings in Nextcloud](screenshots/settings-v1.1.0.png)
 
 From then on, sync runs by itself. **Sync now** on the Sync page runs it on demand.
 

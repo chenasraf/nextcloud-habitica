@@ -311,7 +311,9 @@
                     "due_time_reminder",
                     "from_priority",
                     "to_priority",
-                    "dailies"
+                    "dailies",
+                    "move_missed",
+                    "note_missed"
                 ],
                 "properties": {
                     "due_time_reminder": {
@@ -331,6 +333,12 @@
                         }
                     },
                     "dailies": {
+                        "type": "boolean"
+                    },
+                    "move_missed": {
+                        "type": "boolean"
+                    },
+                    "note_missed": {
                         "type": "boolean"
                     }
                 }
@@ -2052,6 +2060,18 @@
                                             "type": "integer",
                                             "format": "int64"
                                         }
+                                    },
+                                    "move_missed": {
+                                        "type": "boolean",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "Move a repeating task on to its next occurrence when Habitica counts its Daily as missed"
+                                    },
+                                    "note_missed": {
+                                        "type": "boolean",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "Show Dailies Habitica counts as missed in the activity feed"
                                     }
                                 }
                             }

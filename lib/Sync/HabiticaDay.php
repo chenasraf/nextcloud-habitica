@@ -35,7 +35,15 @@ final class HabiticaDay {
 	}
 
 	public static function next(string $day): string {
+		return self::shift($day, '+1 day');
+	}
+
+	public static function previous(string $day): string {
+		return self::shift($day, '-1 day');
+	}
+
+	private static function shift(string $day, string $by): string {
 		$date = \DateTimeImmutable::createFromFormat('!Y-m-d', $day, new \DateTimeZone('UTC'));
-		return $date !== false ? $date->modify('+1 day')->format('Y-m-d') : $day;
+		return $date !== false ? $date->modify($by)->format('Y-m-d') : $day;
 	}
 }

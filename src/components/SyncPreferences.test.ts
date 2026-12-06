@@ -11,6 +11,8 @@ vi.mock('@/axios', () => ({ ocs }))
 
 const defaults: Preferences = {
   dailies: false,
+  move_missed: true,
+  note_missed: true,
   due_time_reminder: false,
   from_priority: [
     'trivial',
@@ -182,6 +184,26 @@ describe('SyncPreferences', () => {
 
       expect(ocs.delete).toHaveBeenCalledWith('/dailies')
       expect((wrapper.vm as unknown as Vm).preferences.dailies).toBe(false)
+    })
+
+    it('offers what happens to missed Dailies only while Dailies sync', async () => {
+      expect((await mountDailies(false)).text()).not.toContain('Move missed Dailies')
+
+      const wrapper = await mountDailies(true)
+
+      expect(wrapper.text()).toContain('Move missed Dailies to their next occurrence')
+      expect(wrapper.text()).toContain('Show missed Dailies in recent activity')
+    })
+
+    it('saves both missed-Daily settings', async () => {
+      const wrapper = await mountDailies(true)
+      ocs.put.mockResolvedValue({ data: { ...defaults, dailies: true, move_missed: false } })
+
+      await (wrapper.vm as unknown as Vm).save({ move_missed: false })
+      await (wrapper.vm as unknown as Vm).save({ note_missed: false })
+
+      expect(ocs.put).toHaveBeenCalledWith('/preferences', { move_missed: false })
+      expect(ocs.put).toHaveBeenCalledWith('/preferences', { note_missed: false })
     })
   })
 })

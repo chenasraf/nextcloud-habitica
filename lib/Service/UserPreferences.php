@@ -19,6 +19,8 @@ class UserPreferences {
 	private const KEY_DUE_TIME_REMINDER = 'due_time_reminder';
 	private const KEY_DIFFICULTY_MAP = 'difficulty_map';
 	private const KEY_DAILIES = 'dailies';
+	private const KEY_MOVE_MISSED = 'move_missed';
+	private const KEY_NOTE_MISSED = 'note_missed';
 
 	public function __construct(
 		private IConfig $config,
@@ -62,6 +64,29 @@ class UserPreferences {
 
 	public function setDailies(string $uid, bool $enabled): void {
 		$this->config->setUserValue($uid, Application::APP_ID, self::KEY_DAILIES, $enabled ? '1' : '0');
+	}
+
+	/**
+	 * Whether a Recurring Task whose Daily Habitica's reset counted as missed moves on to its next
+	 * occurrence, rather than staying open on the missed one.
+	 */
+	public function moveMissed(string $uid): bool {
+		return $this->config->getUserValue($uid, Application::APP_ID, self::KEY_MOVE_MISSED) !== '0';
+	}
+
+	public function setMoveMissed(string $uid, bool $enabled): void {
+		$this->config->setUserValue($uid, Application::APP_ID, self::KEY_MOVE_MISSED, $enabled ? '1' : '0');
+	}
+
+	/**
+	 * Whether a Daily Habitica's reset counted as missed shows in the activity feed.
+	 */
+	public function noteMissed(string $uid): bool {
+		return $this->config->getUserValue($uid, Application::APP_ID, self::KEY_NOTE_MISSED) !== '0';
+	}
+
+	public function setNoteMissed(string $uid, bool $enabled): void {
+		$this->config->setUserValue($uid, Application::APP_ID, self::KEY_NOTE_MISSED, $enabled ? '1' : '0');
 	}
 
 	public function difficultyMap(string $uid): DifficultyMap {

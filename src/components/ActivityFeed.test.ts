@@ -39,6 +39,17 @@ describe('ActivityFeed', () => {
     expect(wrapper.text()).toContain('+12.5 XP, +3.2 gold')
   })
 
+  it('shows a missed Daily without rewards', async () => {
+    ocs.get.mockResolvedValue({
+      data: { items: [item({ type: 'missed', title: 'Stretch' })], more: false },
+    })
+    const wrapper = mount(ActivityFeed)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Missed "Stretch"')
+    expect(wrapper.text()).not.toContain('XP')
+  })
+
   it('reports a level-up instead of experience', async () => {
     ocs.get.mockResolvedValue({
       data: { items: [item({ level_up: true, gp: 2 })], more: false },

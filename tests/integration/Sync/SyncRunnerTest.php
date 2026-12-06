@@ -108,6 +108,8 @@ class SyncRunnerTest extends TestCase {
 		Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'due_time_reminder');
 		Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'created_tags');
 		Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'dailies');
+		Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'move_missed');
+		Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'note_missed');
 		Server::get(IConfig::class)->setUserValue(self::UID, 'core', 'timezone', 'Asia/Jerusalem');
 	}
 
@@ -1288,5 +1290,70 @@ class SyncRunnerTest extends TestCase {
 		$this->runner()->run(self::UID);
 
 		$this->assertSame(['up:d1'], $this->habitica->scores);
+	}
+
+	/**
+	 * The task due today goes unticked, and the next morning Habitica's reset counts it as missed.
+	 */
+	private function missedYesterday(): void {
+		$this->linkedEveryDayDaily();
+		$this->habitica->daySettings['lastCron'] = 1_799_992_800 + 86400;
+		$this->runner(null, self::NOW + 86400)->run(self::UID);
+	}
+
+	public function testAMissedOccurrenceMovesTheTaskToTodays(): void {
+		$this->missedYesterday();
+
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270116\r\n", $this->mineObject());
+		$this->assertStringContainsString("DTSTART;VALUE=DATE:20270116\r\n", $this->mineObject());
+		$this->assertSame(['missed: Stretch'], $this->activity());
+		$this->assertSame([], $this->habitica->scores);
+	}
+
+	public function testAMissedOccurrenceMovesOnlyOnce(): void {
+		$this->missedYesterday();
+
+		$result = $this->runner(null, self::NOW + 86400)->run(self::UID);
+
+		$this->assertSame(0, $result->updatedInNextcloud);
+		$this->assertSame(['missed: Stretch'], $this->activity());
+		$this->assertSame([], $this->habitica->scores);
+	}
+
+	public function testAMissedOccurrenceCanStayOpen(): void {
+		Server::get(IConfig::class)->setUserValue(self::UID, 'habitica', 'move_missed', '0');
+		$this->missedYesterday();
+		$this->runner(null, self::NOW + 86400)->run(self::UID);
+
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270115\r\n", $this->mineObject());
+		$this->assertSame(['missed: Stretch'], $this->activity());
+		$this->assertSame([], $this->habitica->scores);
+	}
+
+	public function testMissedOccurrencesCanStayOutOfTheActivityFeed(): void {
+		Server::get(IConfig::class)->setUserValue(self::UID, 'habitica', 'note_missed', '0');
+		$this->missedYesterday();
+
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270116\r\n", $this->mineObject());
+		$this->assertSame([], $this->activity());
+	}
+
+	public function testTickingAMissedOccurrenceLeftOpenScoresToday(): void {
+		Server::get(IConfig::class)->setUserValue(self::UID, 'habitica', 'move_missed', '0');
+		$this->missedYesterday();
+		$this->editTask($this->calendarId, 'mine', "SUMMARY:Stretch\r\nDTSTART;VALUE=DATE:20270116\r\nDUE;VALUE=DATE:20270116\r\nRRULE:FREQ=DAILY");
+
+		$this->runner(null, self::NOW + 86400)->run(self::UID);
+
+		$this->assertSame(['up:d1'], $this->habitica->scores);
+	}
+
+	public function testAnOccurrenceNotYetPastTheResetIsNotMissed(): void {
+		$this->linkedEveryDayDaily();
+		// The next morning, before any Habitica app has run the reset.
+		$this->runner(null, self::NOW + 86400)->run(self::UID);
+
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270115\r\n", $this->mineObject());
+		$this->assertSame([], $this->activity());
 	}
 }

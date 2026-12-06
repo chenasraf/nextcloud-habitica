@@ -50,16 +50,24 @@ final class PreferencesController extends OCSController {
 	 * @param bool|null $due_time_reminder Add a Habitica reminder at a task's due time when it has none
 	 * @param list<string>|null $from_priority Habitica difficulty for each Nextcloud priority from 0 (none) to 9
 	 * @param array<string, int>|null $to_priority Nextcloud priority written for each Habitica difficulty, 0 meaning none
+	 * @param bool|null $move_missed Move a repeating task on to its next occurrence when Habitica counts its Daily as missed
+	 * @param bool|null $note_missed Show Dailies Habitica counts as missed in the activity feed
 	 * @return DataResponse<Http::STATUS_OK, HabiticaPreferences, array{}>
 	 *
 	 * 200: Preferences saved
 	 */
 	#[ApiRoute(verb: 'PUT', url: '/api/preferences')]
 	#[NoAdminRequired]
-	public function update(?bool $due_time_reminder = null, ?array $from_priority = null, ?array $to_priority = null): DataResponse {
+	public function update(?bool $due_time_reminder = null, ?array $from_priority = null, ?array $to_priority = null, ?bool $move_missed = null, ?bool $note_missed = null): DataResponse {
 		$uid = $this->requireUser();
 		if ($due_time_reminder !== null) {
 			$this->preferences->setDueTimeReminder($uid, $due_time_reminder);
+		}
+		if ($move_missed !== null) {
+			$this->preferences->setMoveMissed($uid, $move_missed);
+		}
+		if ($note_missed !== null) {
+			$this->preferences->setNoteMissed($uid, $note_missed);
 		}
 		if ($from_priority !== null || $to_priority !== null) {
 			$current = $this->preferences->difficultyMap($uid);
@@ -83,6 +91,8 @@ final class PreferencesController extends OCSController {
 			'from_priority' => array_values($map->fromPriority),
 			'to_priority' => $map->toPriority,
 			'dailies' => $this->preferences->dailies($uid),
+			'move_missed' => $this->preferences->moveMissed($uid),
+			'note_missed' => $this->preferences->noteMissed($uid),
 		];
 	}
 

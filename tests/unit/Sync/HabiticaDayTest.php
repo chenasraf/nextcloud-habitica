@@ -45,4 +45,9 @@ class HabiticaDayTest extends TestCase {
 		$this->assertSame('2027-01-01', HabiticaDay::next('2026-12-31'));
 		$this->assertSame('2028-02-29', HabiticaDay::next('2028-02-28'));
 	}
+
+	public function testPreviousDay(): void {
+		$this->assertSame('2026-12-31', HabiticaDay::previous('2027-01-01'));
+		$this->assertSame('2028-02-29', HabiticaDay::previous('2028-03-01'));
+	}
 }

@@ -19,6 +19,26 @@
       <NcNoteCard v-if="dailiesMessage" type="success" class="help">
         <p>{{ dailiesMessage }}</p>
       </NcNoteCard>
+      <div v-if="preferences.dailies" class="dailies-options">
+        <NcCheckboxRadioSwitch
+          type="switch"
+          :model-value="preferences.move_missed"
+          :disabled="saving"
+          @update:model-value="save({ move_missed: $event })"
+        >
+          {{ strings.moveMissed }}
+        </NcCheckboxRadioSwitch>
+        <p class="muted help">{{ strings.moveMissedHelp }}</p>
+        <NcCheckboxRadioSwitch
+          type="switch"
+          :model-value="preferences.note_missed"
+          :disabled="saving"
+          @update:model-value="save({ note_missed: $event })"
+        >
+          {{ strings.noteMissed }}
+        </NcCheckboxRadioSwitch>
+        <p class="muted help">{{ strings.noteMissedHelp }}</p>
+      </div>
 
       <NcCheckboxRadioSwitch
         type="switch"
@@ -102,6 +122,10 @@ export type Difficulty = 'trivial' | 'easy' | 'medium' | 'hard'
 export interface Preferences {
   /** Whether Habitica Dailies sync with repeating tasks */
   dailies: boolean
+  /** Whether a repeating task moves on when Habitica counts its Daily as missed */
+  move_missed: boolean
+  /** Whether missed Dailies show in the activity feed */
+  note_missed: boolean
   due_time_reminder: boolean
   /** Habitica difficulty for each Nextcloud priority, indexed 0 (none) to 9 */
   from_priority: Difficulty[]
@@ -129,6 +153,8 @@ export default defineComponent({
       difficulties: DIFFICULTIES,
       preferences: {
         dailies: false,
+        move_missed: true,
+        note_missed: true,
         due_time_reminder: false,
         from_priority: [],
         to_priority: { trivial: 0, easy: 9, medium: 5, hard: 1 },
@@ -140,6 +166,16 @@ export default defineComponent({
           'Your Habitica Dailies appear in your task lists as repeating tasks, placed the same way as To-Dos. You can review what will change before anything does.',
         ),
         dailiesOffErr: t('habitica', 'Could not stop syncing Dailies.'),
+        moveMissed: t('habitica', 'Move missed Dailies to their next occurrence'),
+        moveMissedHelp: t(
+          'habitica',
+          'When Habitica starts a new day and counts a Daily as missed, its repeating task moves on to the next time it is due. Turn this off to keep the missed occurrence open.',
+        ),
+        noteMissed: t('habitica', 'Show missed Dailies in recent activity'),
+        noteMissedHelp: t(
+          'habitica',
+          'Add an entry to the activity list on the dashboard for each Daily Habitica counts as missed.',
+        ),
         dueTimeReminder: t('habitica', 'Remind me in Habitica at the due time'),
         dueTimeReminderHelp: t(
           'habitica',
@@ -283,6 +319,10 @@ export default defineComponent({
 .help {
   margin-inline-start: 44px;
   margin-bottom: 16px;
+}
+
+.dailies-options {
+  margin-inline-start: 44px;
 }
 
 h3 {

@@ -92,6 +92,8 @@ namespace OCA\Habitica;
  *   from_priority: list<string>,
  *   to_priority: array<string, int>,
  *   dailies: bool,
+ *   move_missed: bool,
+ *   note_missed: bool,
  * }
  *
  * @psalm-type HabiticaDailiesPreview = array{

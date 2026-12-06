@@ -106,6 +106,9 @@ export default defineComponent({
           return t('habitica', 'Moved "{title}" to another task list', vars)
         case 'failed':
           return t('habitica', 'Could not sync: {title}', vars)
+        case 'missed':
+          // TRANSLATORS: A Habitica Daily that was not done on the day it was due
+          return t('habitica', 'Missed "{title}"', vars)
         default:
           return item.title
       }

@@ -125,7 +125,7 @@ class DailySync {
 		if ($ics === null) {
 			return;
 		}
-		$link->setDailyState(['day' => null, 'from' => null, 'to' => null, 'held' => null, 'seen' => Occurrences::read($ics, $tz)]);
+		$link->setDailyState(['day' => null, 'from' => null, 'to' => null, 'held' => null, 'missed' => null, 'seen' => Occurrences::read($ics, $tz)]);
 		$this->links->update($link);
 	}
 
@@ -133,7 +133,9 @@ class DailySync {
 	 * Bring one Daily and its task in step on completion. A task a client ticked off scores its
 	 * Daily, at most once per Habitica Day; ticked for a Habitica Day that hasn't begun, it is held
 	 * until that day begins. A Daily ticked in Habitica moves its task to the next occurrence;
-	 * un-ticking it on the same Habitica Day moves it back, unless the task has moved since.
+	 * un-ticking it on the same Habitica Day moves it back, unless the task has moved since. An
+	 * occurrence Habitica's reset passed without a tick is missed, and moves on unless the user
+	 * keeps missed occurrences open.
 	 *
 	 * @param array<array-key, mixed> $daily
 	 * @throws HabiticaException
@@ -152,7 +154,7 @@ class DailySync {
 				$result->completedInHabitica++;
 				$completed = true;
 			}
-			$state = ['day' => $tickDay, 'from' => null, 'to' => null, 'held' => null, 'seen' => $state['seen']];
+			$state = ['day' => $tickDay, 'from' => null, 'to' => null, 'held' => null, 'missed' => $state['missed'], 'seen' => $state['seen']];
 		}
 		$doneToday = $state['day'] === $tickDay;
 		$ticked = Occurrences::tickedOn($state['seen'], $reading, $ics, $tz);
@@ -168,7 +170,7 @@ class DailySync {
 					$this->pairs->scoreDaily($habitica, $credentials, $uid, (string)$link->getHabiticaId(), $task->fields->title);
 					$result->completedInHabitica++;
 				}
-				$state = ['day' => $tickDay, 'from' => null, 'to' => null, 'held' => $state['held'], 'seen' => $state['seen']];
+				$state = ['day' => $tickDay, 'from' => null, 'to' => null, 'held' => $state['held'], 'missed' => $state['missed'], 'seen' => $state['seen']];
 			}
 		} elseif ($completed && !$doneToday) {
 			// A task already showing a later occurrence has nothing left to complete.
@@ -179,7 +181,7 @@ class DailySync {
 				$this->activity->record($uid, Activity::COMPLETED, $task->fields->title);
 				$reading = Occurrences::read($moved['ics'], $tz);
 			}
-			$state = ['day' => $tickDay, 'from' => $moved['from'] ?? null, 'to' => $moved['to'] ?? null, 'held' => $state['held'], 'seen' => $state['seen']];
+			$state = ['day' => $tickDay, 'from' => $moved['from'] ?? null, 'to' => $moved['to'] ?? null, 'held' => $state['held'], 'missed' => $state['missed'], 'seen' => $state['seen']];
 		} elseif (!$completed && $doneToday) {
 			if ($state['from'] !== null && $reading['current'] === $state['to']) {
 				$restored = Occurrences::moveTo($ics, $state['from'], $tz, $now) ?? throw new \RuntimeException('The task could not be read');
@@ -187,7 +189,19 @@ class DailySync {
 				$result->updatedInNextcloud++;
 				$reading = Occurrences::read($restored, $tz);
 			}
-			$state = ['day' => null, 'from' => null, 'to' => null, 'held' => $state['held'], 'seen' => $state['seen']];
+			$state = ['day' => null, 'from' => null, 'to' => null, 'held' => $state['held'], 'missed' => $state['missed'], 'seen' => $state['seen']];
+		} elseif (!$completed && !$reading['done'] && $reading['current'] !== null && $reading['current'] < $tickDay && $reading['current'] !== $state['missed']) {
+			// Habitica's reset has passed the occurrence without a tick: it counted the Daily as missed.
+			$state['missed'] = $reading['current'];
+			$moved = $this->preferences->moveMissed($uid) ? Occurrences::moveForward($ics, HabiticaDay::previous($tickDay), $tz, $now) : null;
+			if ($moved !== null) {
+				$this->taskLists->updateTask($task->calendarId, $task->objectUri, $moved['ics']);
+				$result->updatedInNextcloud++;
+				$reading = Occurrences::read($moved['ics'], $tz);
+			}
+			if ($this->preferences->noteMissed($uid)) {
+				$this->activity->record($uid, Activity::MISSED, $task->fields->title);
+			}
 		}
 
 		// What the task looks like now, the app's own moves included, so they aren't taken for ticks.

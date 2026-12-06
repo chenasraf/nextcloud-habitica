@@ -32,6 +32,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import { t } from '@nextcloud/l10n'
 
 import { ocs } from '@/axios'
+import { PLAIN } from '@/l10n'
 
 export interface ActivityItem {
   id: number
@@ -93,42 +94,58 @@ export default defineComponent({
       const vars = { title: item.title }
       switch (item.type) {
         case 'completed':
-          return t('habitica', 'Completed "{title}"', vars)
+          return t('habitica', 'Completed "{title}"', vars, undefined, PLAIN)
         case 'added_to_habitica':
-          return t('habitica', 'Added "{title}" to Habitica', vars)
+          return t('habitica', 'Added "{title}" to Habitica', vars, undefined, PLAIN)
         case 'added_from_habitica':
-          return t('habitica', 'Added "{title}" from Habitica', vars)
+          return t('habitica', 'Added "{title}" from Habitica', vars, undefined, PLAIN)
         case 'removed_from_habitica':
-          return t('habitica', 'Removed "{title}" from Habitica', vars)
+          return t('habitica', 'Removed "{title}" from Habitica', vars, undefined, PLAIN)
         case 'trashed':
-          return t('habitica', 'Moved "{title}" to the trash', vars)
+          return t('habitica', 'Moved "{title}" to the trash', vars, undefined, PLAIN)
         case 'moved':
-          return t('habitica', 'Moved "{title}" to another task list', vars)
+          return t('habitica', 'Moved "{title}" to another task list', vars, undefined, PLAIN)
         case 'failed':
-          return t('habitica', 'Could not sync: {title}', vars)
+          return t('habitica', 'Could not sync: {title}', vars, undefined, PLAIN)
         case 'approximated':
           // TRANSLATORS: A Habitica Daily ("Daily" is a Habitica term) made from a repeating task Habitica cannot repeat exactly
           return t(
             'habitica',
             'Habitica cannot repeat "{title}" exactly; its Daily is due on the nearest days it can',
             vars,
+            undefined,
+            PLAIN,
           )
         case 'became_daily':
           // TRANSLATORS: "To-Do" and "Daily" are Habitica task types
-          return t('habitica', '"{title}" repeats now, so its To-Do became a Daily', vars)
+          return t(
+            'habitica',
+            '"{title}" repeats now, so its To-Do became a Daily',
+            vars,
+            undefined,
+            PLAIN,
+          )
         case 'became_todo':
           // TRANSLATORS: "To-Do" and "Daily" are Habitica task types
-          return t('habitica', '"{title}" no longer repeats, so its Daily became a To-Do', vars)
+          return t(
+            'habitica',
+            '"{title}" no longer repeats, so its Daily became a To-Do',
+            vars,
+            undefined,
+            PLAIN,
+          )
         case 'series_ended':
           // TRANSLATORS: "Daily" is a Habitica task type
           return t(
             'habitica',
             '"{title}" stopped repeating, so its Daily is no longer due on any day',
             vars,
+            undefined,
+            PLAIN,
           )
         case 'missed':
           // TRANSLATORS: A Habitica Daily that was not done on the day it was due
-          return t('habitica', 'Missed "{title}"', vars)
+          return t('habitica', 'Missed "{title}"', vars, undefined, PLAIN)
         default:
           return item.title
       }

@@ -91,6 +91,24 @@ describe('ActivityFeed', () => {
     )
   })
 
+  it('shows quotes and ampersands in titles and errors as they are', async () => {
+    ocs.get.mockResolvedValue({
+      data: {
+        items: [
+          item({ title: 'Tom & Jerry' }),
+          item({ id: 2, type: 'failed', title: 'Task B: violates "habitica_links_object"' }),
+        ],
+        more: false,
+      },
+    })
+    const wrapper = mount(ActivityFeed)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Completed "Tom & Jerry"')
+    expect(wrapper.text()).toContain('Could not sync: Task B: violates "habitica_links_object"')
+    expect(wrapper.html()).not.toContain('&amp;quot;')
+  })
+
   it('reports a level-up instead of experience', async () => {
     ocs.get.mockResolvedValue({
       data: { items: [item({ level_up: true, gp: 2 })], more: false },

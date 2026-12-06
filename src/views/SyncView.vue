@@ -86,6 +86,7 @@ import SwordIcon from '@icons/Sword.vue'
 import SyncIcon from '@icons/Sync.vue'
 
 import { ocs } from '@/axios'
+import { PLAIN } from '@/l10n'
 import ActivityFeed from '@/components/ActivityFeed.vue'
 import SyncPreview from '@/components/SyncPreview.vue'
 import WebhookDeliveries from '@/components/WebhookDeliveries.vue'
@@ -229,7 +230,13 @@ export default defineComponent({
     },
     connectedAs(): string {
       return this.status.username
-        ? t('habitica', 'Connected to Habitica as {username}.', { username: this.status.username })
+        ? t(
+            'habitica',
+            'Connected to Habitica as {username}.',
+            { username: this.status.username },
+            undefined,
+            PLAIN,
+          )
         : t('habitica', 'Connected to Habitica.')
     },
     activeLists(): number {

@@ -23,11 +23,31 @@ import { createMemoryHistory, createRouter } from 'vue-router'
  * @example
  * vi.mock('@nextcloud/l10n', () => nextcloudL10nMock)
  */
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;')
+}
+
 export const nextcloudL10nMock = {
-  t: (_app: string, text: string, vars?: Record<string, unknown>) => {
+  // Like the real t(), inserted values are HTML-escaped unless options.escape is false.
+  t: (
+    _app: string,
+    text: string,
+    vars?: Record<string, unknown>,
+    _count?: number,
+    options?: { escape?: boolean },
+  ) => {
     if (vars) {
       return Object.entries(vars).reduce(
-        (acc, [key, value]) => acc.replace(`{${key}}`, String(value)),
+        (acc, [key, value]) =>
+          acc.replace(
+            `{${key}}`,
+            options?.escape === false ? String(value) : escapeHtml(String(value)),
+          ),
         text,
       )
     }

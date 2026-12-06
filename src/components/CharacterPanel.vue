@@ -99,6 +99,7 @@ import StarIcon from '@icons/Star.vue'
 import WaterIcon from '@icons/Water.vue'
 
 import { ocs } from '@/axios'
+import { PLAIN } from '@/l10n'
 import AttributeCards, { type Attributes } from '@/components/AttributeCards.vue'
 import AvatarCanvas, { type AvatarLayer } from '@/components/AvatarCanvas.vue'
 
@@ -177,7 +178,13 @@ export default defineComponent({
       return this.character?.quest ?? null
     },
     avatarLabel(): string {
-      return t('habitica', 'Avatar of {name}', { name: this.character?.name ?? '' })
+      return t(
+        'habitica',
+        'Avatar of {name}',
+        { name: this.character?.name ?? '' },
+        undefined,
+        PLAIN,
+      )
     },
     summary(): string {
       const character = this.character
@@ -185,10 +192,13 @@ export default defineComponent({
         return ''
       }
       const level = character.class
-        ? t('habitica', 'Level {level} {class}', {
-            level: character.level,
-            class: this.className(character.class),
-          })
+        ? t(
+            'habitica',
+            'Level {level} {class}',
+            { level: character.level, class: this.className(character.class) },
+            undefined,
+            PLAIN,
+          )
         : t('habitica', 'Level {level}', { level: character.level })
       return character.username ? `@${character.username} · ${level}` : level
     },

@@ -91,6 +91,7 @@ import NcTextField from '@nextcloud/vue/components/NcTextField'
 
 import { ocs } from '@/axios'
 import { t } from '@nextcloud/l10n'
+import { PLAIN } from '@/l10n'
 import SyncedLists from '@/components/SyncedLists.vue'
 import SyncPreferences from '@/components/SyncPreferences.vue'
 
@@ -184,11 +185,23 @@ export default {
   computed: {
     connectedAs() {
       return this.account.username
-        ? t('habitica', 'Connected to Habitica as {username}.', { username: this.account.username })
+        ? t(
+            'habitica',
+            'Connected to Habitica as {username}.',
+            { username: this.account.username },
+            undefined,
+            PLAIN,
+          )
         : this.strings.connected
     },
     userIdLine() {
-      return t('habitica', 'User ID: {userId}', { userId: this.account.user_id ?? '' })
+      return t(
+        'habitica',
+        'User ID: {userId}',
+        { userId: this.account.user_id ?? '' },
+        undefined,
+        PLAIN,
+      )
     },
     // The step a new user is on, once their account is connected
     nextStep() {

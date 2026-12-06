@@ -1816,4 +1816,85 @@ class SyncRunnerTest extends TestCase {
 		$this->assertStringNotContainsString('VALARM', $this->mineObject());
 		$this->assertSame([], $this->habitica->dailyUpdates);
 	}
+
+	public function testDeletingARecurringTaskDeletesItsDaily(): void {
+		$this->linkedEveryDayDaily();
+		$this->deleteTask($this->calendarId, 'mine');
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(1, $result->deletedInHabitica);
+		$this->assertSame(['d1'], $this->habitica->deletedDailies);
+		$this->assertSame([], $this->links->findForUser(self::UID));
+		$this->assertSame(['removed_from_habitica: Stretch'], $this->activity());
+	}
+
+	public function testDeletingADailyTrashesItsTask(): void {
+		$this->linkedEveryDayDaily();
+		unset($this->habitica->dailies['d1']);
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(1, $result->deletedInNextcloud);
+		$this->assertSame([], $this->taskTitles($this->calendarId));
+		$this->assertSame([], $this->links->findForUser(self::UID));
+		$this->assertSame(['trashed: Stretch'], $this->activity());
+	}
+
+	public function testADailyHabiticaLeavesOutOfItsListIsNotTakenForDeleted(): void {
+		$this->linkedEveryDayDaily();
+		$this->habitica->unlistedDailies = ['d1'];
+
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(['Stretch'], $this->taskTitles($this->calendarId));
+		$this->assertCount(1, $this->links->findForUser(self::UID));
+	}
+
+	public function testRetaggingADailyMovesItsTask(): void {
+		$work = $this->syncSecondList();
+		$this->linkedEveryDayDaily();
+		$this->habitica->dailies['d1']['tags'] = ['work-tag'];
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(1, $result->moved);
+		$this->assertSame([], $this->taskTitles($this->calendarId));
+		$this->assertSame(['Stretch'], $this->taskTitles($work));
+		$this->assertSame($work, $this->links->findForUser(self::UID)[0]->getCalendarId());
+		$this->assertSame([], $this->habitica->deletedDailies);
+		$this->assertSame(0, $this->runner()->run(self::UID)->moved, 'nothing moves once it is in place');
+	}
+
+	public function testMovingARecurringTaskToAnotherListRetagsItsDaily(): void {
+		$work = $this->syncSecondList();
+		$this->linkedEveryDayDaily();
+		$this->habitica->dailies['d1']['tags'] = ['list-tag', 'own-tag'];
+		$ics = $this->mineObject();
+		$this->deleteTask($this->calendarId, 'mine');
+		$this->backend->createCalendarObject($work, 'mine.ics', $ics);
+
+		$result = $this->runner()->run(self::UID);
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(1, $result->moved);
+		$this->assertSame(['own-tag', 'work-tag'], $this->habitica->dailies['d1']['tags']);
+		$this->assertSame([], $this->habitica->deletedDailies);
+		$this->assertSame([], $this->habitica->todos);
+		$link = $this->links->findForUser(self::UID)[0];
+		$this->assertSame($work, $link->getCalendarId());
+		$this->assertTrue($link->isDaily());
+	}
+
+	public function testAListThatStoppedSyncingKeepsItsDailies(): void {
+		$this->linkedEveryDayDaily();
+		foreach ($this->syncedLists->findForUser(self::UID) as $list) {
+			$this->syncedLists->delete($list);
+		}
+		$this->deleteTask($this->calendarId, 'mine');
+
+		$this->runner()->run(self::UID);
+
+		$this->assertSame([], $this->habitica->deletedDailies);
+	}
 }

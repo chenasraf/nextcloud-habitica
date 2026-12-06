@@ -41,8 +41,11 @@ class FakeHabiticaClient extends HabiticaClient {
 	/** @var array{timezoneOffset: int, dayStart: int, lastCron: int|null} Reset this morning, at 08:00 local time */
 	public array $daySettings = ['timezoneOffset' => -120, 'dayStart' => 0, 'lastCron' => 1_799_992_800];
 
+	/** @var list<string> IDs of Dailies Habitica leaves out of its list, though it still has them */
+	public array $unlistedDailies = [];
+
 	public function listDailies(Credentials $credentials): array {
-		return array_values($this->dailies);
+		return array_values(array_filter($this->dailies, fn (array $daily): bool => !in_array($daily['id'], $this->unlistedDailies, true)));
 	}
 
 	public function getDaySettings(Credentials $credentials): array {
@@ -76,7 +79,7 @@ class FakeHabiticaClient extends HabiticaClient {
 	}
 
 	public function getTodo(Credentials $credentials, string $todoId): ?array {
-		return $this->todos[$todoId] ?? $this->completed[$todoId] ?? $this->archived[$todoId] ?? null;
+		return $this->todos[$todoId] ?? $this->completed[$todoId] ?? $this->archived[$todoId] ?? $this->dailies[$todoId] ?? null;
 	}
 
 	public function deleteTodo(Credentials $credentials, string $todoId): void {

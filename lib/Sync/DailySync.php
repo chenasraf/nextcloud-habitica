@@ -74,6 +74,9 @@ class DailySync {
 		$dailies = $this->dailies($habitica, $credentials);
 		$tz = $this->preferences->timezone($uid);
 		$now = \DateTimeImmutable::createFromFormat('U', (string)$this->timeFactory->getTime()) ?: new \DateTimeImmutable();
+		$trashed = $this->follow($uid, $habitica, $credentials, $state, $tasks, $dailies, $result);
+		// A task trashed with its Daily must not come back as a new one.
+		$tasks = array_values(array_filter($tasks, fn (NextcloudTask $task): bool => !in_array($task->calendarId . '/' . $task->objectUri, $trashed, true)));
 		$replacements = DailyPlanner::replacements($state->existingLinks(), $state->dailyLinks(), $tasks, $state->todos);
 		$this->replace($uid, $habitica, $credentials, $state, $replacements, $dailies, $settings['timezoneOffset'], $tz, $now, $result);
 		['plan' => $plan, 'today' => $today, 'tickDay' => $tickDay, 'offset' => $offset] = $this->load($settings, $dailies, $state, $tasks, $state->todos);
@@ -180,6 +183,111 @@ class DailySync {
 				$this->noteApproximate($uid, $link, $task->fields->title);
 			}
 		}
+	}
+
+	/**
+	 * Keep each pair together as either side moves or goes. A Daily retagged with another Synced
+	 * List's List Tag moves its task there, and a task moved to another Synced List swaps its Daily's
+	 * List Tag (ADR 0002). Deleting either side deletes the other: a Daily is never done for good,
+	 * so ADR 0004's rule for open items always applies.
+	 *
+	 * @param list<NextcloudTask> $tasks Every task in the active Synced Lists
+	 * @param array<string, array<array-key, mixed>> $dailies Every Daily by Habitica ID, kept up to date
+	 * @return list<string> The tasks trashed, as "calendarId/objectUri"
+	 * @throws HabiticaException
+	 */
+	private function follow(string $uid, HabiticaClient $habitica, Credentials $credentials, SyncState $state, array $tasks, array &$dailies, SyncResult $result): array {
+		$trashed = [];
+		$byKey = [];
+		$byUid = [];
+		foreach ($tasks as $task) {
+			if (!$task->isSubtask()) {
+				$byKey[$task->calendarId . '/' . $task->objectUri] = $task;
+				$byUid[$task->uid] = $task;
+			}
+		}
+		$listTags = [];
+		foreach ($state->lists as $list) {
+			$listTags[$list->getCalendarId()] = $list->getListTagId();
+		}
+
+		/** @var array<int, bool> $listExists */
+		$listExists = [];
+		foreach ($state->dailyLinks() as $dailyId => $link) {
+			$dailyId = (string)$dailyId;
+			$task = $byKey[$link->getCalendarId() . '/' . $link->getObjectUri()] ?? null;
+			$daily = $dailies[$dailyId] ?? null;
+			if ($daily === null) {
+				// Ask for the Daily itself before taking it for deleted.
+				$daily = $habitica->getTodo($credentials, $dailyId);
+				if ($daily !== null) {
+					$dailies[$dailyId] = $daily;
+				}
+			}
+
+			$moved = $task === null ? ($byUid[(string)$link->getTaskUid()] ?? null) : null;
+			if ($moved !== null && $daily !== null) {
+				$from = $listTags[$link->getCalendarId()] ?? null;
+				$to = $listTags[$moved->calendarId] ?? null;
+				$state->dropDailyLink($link);
+				$link->setCalendarId($moved->calendarId);
+				$link->setObjectUri($moved->objectUri);
+				$link->setSyncedAt($this->timeFactory->getTime());
+				$this->links->update($link);
+				$state->addDailyLink($link);
+				if ($to !== null) {
+					$tags = array_values(array_unique([...array_diff(TaskMapper::todoTags($daily), $from !== null ? [$from] : []), $to]));
+					$habitica->updateDaily($credentials, $dailyId, ['tags' => $tags]);
+					$dailies[$dailyId]['tags'] = $tags;
+					$result->updatedInHabitica++;
+				}
+				$result->moved++;
+				$this->activity->record($uid, Activity::MOVED, $moved->fields->title);
+				continue;
+			}
+
+			if ($task !== null && $daily !== null) {
+				$tagged = $state->listForTags(TaskMapper::todoTags($daily));
+				if ($tagged !== null && $state->isActive($tagged) && $tagged->getCalendarId() !== $link->getCalendarId()
+					&& $this->taskLists->moveTask($link->getCalendarId(), $tagged->getCalendarId(), $link->getObjectUri())) {
+					$state->dropDailyLink($link);
+					$link->setCalendarId($tagged->getCalendarId());
+					$link->setSyncedAt($this->timeFactory->getTime());
+					$this->links->update($link);
+					$state->addDailyLink($link);
+					$result->moved++;
+					$this->activity->record($uid, Activity::MOVED, $task->fields->title);
+				}
+				continue;
+			}
+
+			// Only a list that syncs and still exists can tell that one of its tasks was deleted;
+			// a list that was removed or stopped syncing must not take its Dailies with it.
+			$calendarId = $link->getCalendarId();
+			if (!$state->isActiveCalendar($calendarId)) {
+				continue;
+			}
+			$listExists[$calendarId] ??= $this->taskLists->exists($calendarId);
+			if (!$listExists[$calendarId]) {
+				continue;
+			}
+			if ($task === null && $daily !== null) {
+				$habitica->deleteDaily($credentials, $dailyId);
+				$result->deletedInHabitica++;
+				$this->activity->record($uid, Activity::REMOVED_FROM_HABITICA, Json::stringAt($daily, 'text') ?? '');
+			} elseif ($task !== null) {
+				$this->taskLists->trashTask($task->calendarId, $task->objectUri);
+				$trashed[] = $task->calendarId . '/' . $task->objectUri;
+				$result->deletedInNextcloud++;
+				$this->activity->record($uid, Activity::TRASHED, $task->fields->title);
+			}
+			$this->links->deleteForParent($uid, $dailyId);
+			$this->links->delete($link);
+			$state->dropDailyLink($link);
+			unset($dailies[$dailyId]);
+			$result->unlinked++;
+		}
+		return $trashed;
 	}
 
 	/**

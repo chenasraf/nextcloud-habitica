@@ -87,6 +87,13 @@ final class SyncState {
 		$this->addLink($todoLink);
 	}
 
+	/**
+	 * The Daily Link is gone: one side of the pair was deleted.
+	 */
+	public function dropDailyLink(Link $link): void {
+		unset($this->dailyLinks[$link->getHabiticaId()], $this->linksByTask[$link->getCalendarId() . '/' . $link->getObjectUri()]);
+	}
+
 	public function addDailyLink(Link $link): void {
 		$this->linksByTask[$link->getCalendarId() . '/' . $link->getObjectUri()] = $link;
 		$this->dailyLinks[$link->getHabiticaId()] = $link;

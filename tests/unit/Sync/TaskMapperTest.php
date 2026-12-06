@@ -274,4 +274,55 @@ class TaskMapperTest extends TestCase {
 		$this->assertNotSame($before['title'], $after['title']);
 		$this->assertSame($before['notes'], $after['notes']);
 	}
+
+	private static function berlin(): \DateTimeZone {
+		return new \DateTimeZone('Europe/Berlin');
+	}
+
+	/** Due at 08:00 Berlin time, repeating daily */
+	private const TIMED = "SUMMARY:Stretch\r\nDTSTART;TZID=Europe/Berlin:20270115T080000\r\nDUE;TZID=Europe/Berlin:20270115T080000\r\nRRULE:FREQ=DAILY\r\n";
+
+	public function testAlarmsBeforeADueTimeBecomeTimesOfDay(): void {
+		$ics = self::ics(self::TIMED . "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;RELATED=END:-PT15M\r\nEND:VALARM\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;RELATED=END:PT1H\r\nEND:VALARM\r\n");
+		$task = TaskMapper::fromVTodo(7, 'task-1.ics', $ics, 0, self::berlin());
+
+		$this->assertNotNull($task);
+		$this->assertSame(['07:45', '09:00'], TaskMapper::reminderTimes($task->fields, self::berlin()));
+	}
+
+	public function testDailyRemindersAreReadAsTimesOfDay(): void {
+		$daily = ['reminders' => [
+			['id' => 'r1', 'time' => '2026-12-01T11:30:10.214Z'],
+			['id' => 'r2', 'time' => '2027-01-15T06:45:00.000Z'],
+		]];
+
+		$this->assertSame(['r2' => '07:45', 'r1' => '12:30'], TaskMapper::dailyReminderTimes($daily, self::berlin()));
+	}
+
+	public function testDailyRemindersKeepTheIdsOfThoseThatStay(): void {
+		$daily = ['reminders' => [['id' => 'r1', 'time' => '2026-12-01T06:45:00.000Z']]];
+
+		$this->assertSame([
+			['time' => '2027-01-15T06:45:00.000Z', 'id' => 'r1'],
+			['time' => '2027-01-15T17:00:00.000Z'],
+		], TaskMapper::dailyReminders(['07:45', '18:00'], $daily, self::berlin(), '2027-01-15'));
+	}
+
+	public function testReminderTimesBecomeAlarmsRelativeToTheDueTime(): void {
+		$ics = self::ics(self::TIMED . "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;RELATED=END:-PT15M\r\nEND:VALARM\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;RELATED=END:-PT1H\r\nEND:VALARM\r\n");
+
+		$updated = TaskMapper::applyReminderTimes($ics, ['07:45', '09:30'], self::berlin(), new \DateTimeImmutable('2027-01-15T09:00:00Z'));
+
+		$this->assertNotNull($updated);
+		$this->assertStringContainsString("TRIGGER;RELATED=END:-PT15M\r\n", $updated);
+		$this->assertStringNotContainsString('-PT1H', $updated);
+		$this->assertStringContainsString("TRIGGER;RELATED=END:PT1H30M\r\n", $updated);
+		$task = TaskMapper::fromVTodo(7, 'task-1.ics', $updated, 0, self::berlin());
+		$this->assertNotNull($task);
+		$this->assertSame(['07:45', '09:30'], TaskMapper::reminderTimes($task->fields, self::berlin()));
+	}
+
+	public function testATaskDueOnADateAloneTakesNoReminderTimes(): void {
+		$this->assertNull(TaskMapper::applyReminderTimes(self::ics("SUMMARY:Stretch\r\nDUE;VALUE=DATE:20270115\r\nRRULE:FREQ=DAILY\r\n"), ['07:45'], self::berlin(), new \DateTimeImmutable()));
+	}
 }

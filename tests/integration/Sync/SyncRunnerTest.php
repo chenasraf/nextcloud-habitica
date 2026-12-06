@@ -1738,4 +1738,82 @@ class SyncRunnerTest extends TestCase {
 		$this->assertSame(['[ ] Warm up'], $this->dailyChecklist('d1'));
 		$this->assertSame("---\n- [ ] Warm up\n  - [ ] Neck", $this->habitica->dailies['d1']['notes']);
 	}
+
+	/** Physio, due at 08:00 local time from Monday 2027-01-18, with an alarm a quarter of an hour before */
+	private const TIMED_PHYSIO = "SUMMARY:Physio\r\nDTSTART;TZID=Asia/Jerusalem:20270118T080000\r\nDUE;TZID=Asia/Jerusalem:20270118T080000\r\nRRULE:FREQ=WEEKLY;BYDAY=MO\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;RELATED=END:-PT15M\r\nEND:VALARM";
+
+	/**
+	 * @return list<string> The Daily's reminder times of day, local time
+	 */
+	private function reminderTimes(string $dailyId): array {
+		return array_values(TaskMapper::dailyReminderTimes($this->habitica->dailies[$dailyId], new \DateTimeZone('Asia/Jerusalem')));
+	}
+
+	public function testAlarmsOfATimedTaskBecomeDailyReminders(): void {
+		$this->turnOnDailies();
+		$this->addTask($this->calendarId, 'mine', self::TIMED_PHYSIO);
+
+		$this->runner()->run(self::UID);
+		$id = (string)$this->createdDaily()['id'];
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertSame(['07:45'], $this->reminderTimes($id));
+		$this->assertSame(0, $result->updatedInHabitica);
+		$this->assertSame(0, $result->updatedInNextcloud);
+	}
+
+	public function testChangingTheDueTimeMovesTheReminder(): void {
+		$this->turnOnDailies();
+		$this->addTask($this->calendarId, 'mine', self::TIMED_PHYSIO);
+		$this->runner()->run(self::UID);
+		$id = (string)$this->createdDaily()['id'];
+
+		$this->editTask($this->calendarId, 'mine', str_replace('T080000', 'T093000', self::TIMED_PHYSIO));
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(['09:15'], $this->reminderTimes($id));
+	}
+
+	public function testAReminderTimeSetInHabiticaBecomesAnAlarm(): void {
+		$this->turnOnDailies();
+		$this->addTask($this->calendarId, 'mine', self::TIMED_PHYSIO);
+		$this->runner()->run(self::UID);
+		$id = (string)$this->createdDaily()['id'];
+		$this->habitica->dailies[$id]['reminders'] = [['id' => 'r1', 'time' => '2027-01-15T04:30:00.000Z']];
+
+		$this->runner()->run(self::UID);
+
+		$this->assertStringContainsString("TRIGGER;RELATED=END:-PT1H30M\r\n", $this->mineObject());
+		$this->assertStringNotContainsString('-PT0H15M', $this->mineObject());
+		$this->assertStringNotContainsString('-PT15M', $this->mineObject());
+		$this->assertSame([], $this->habitica->dailyUpdates);
+	}
+
+	public function testATaskDueOnADateAloneKeepsItsAlarms(): void {
+		$this->turnOnDailies();
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Physio\r\nDTSTART;VALUE=DATE:20270118\r\nDUE;VALUE=DATE:20270118\r\nRRULE:FREQ=WEEKLY\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:20270118T070000Z\r\nEND:VALARM");
+		$this->runner()->run(self::UID);
+		$id = (string)$this->createdDaily()['id'];
+		$this->habitica->dailies[$id]['reminders'] = [['id' => 'r1', 'time' => '2027-01-15T04:30:00.000Z']];
+
+		$this->runner()->run(self::UID);
+
+		$this->assertSame([], $this->habitica->dailyUpdates);
+		$this->assertStringContainsString("TRIGGER;VALUE=DATE-TIME:20270118T070000Z\r\n", $this->mineObject());
+		$this->assertStringNotContainsString('RELATED=END', $this->mineObject());
+	}
+
+	public function testTheDueTimeReminderAppliesToDailiesAndNeverComesBack(): void {
+		Server::get(IConfig::class)->setUserValue(self::UID, 'habitica', 'due_time_reminder', '1');
+		$this->turnOnDailies();
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Physio\r\nDTSTART;TZID=Asia/Jerusalem:20270118T080000\r\nDUE;TZID=Asia/Jerusalem:20270118T080000\r\nRRULE:FREQ=WEEKLY");
+
+		$this->runner()->run(self::UID);
+		$id = (string)$this->createdDaily()['id'];
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(['08:00'], $this->reminderTimes($id));
+		$this->assertStringNotContainsString('VALARM', $this->mineObject());
+		$this->assertSame([], $this->habitica->dailyUpdates);
+	}
 }

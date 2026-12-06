@@ -33,6 +33,8 @@ class DailySync {
 	private const FIELDS = [TaskFields::TITLE, TaskFields::NOTES, TaskFields::DIFFICULTY, TaskFields::CATEGORIES, TaskFields::OUTLINE];
 	/** The Schedule's fingerprint in a Link's Baseline */
 	private const SCHEDULE = 'schedule';
+	/** The reminder times of day in a Link's Baseline */
+	private const REMINDERS = 'times';
 	/** The Baseline's Schedule once the task's series has ended and its Daily is due on no days */
 	private const ENDED = 'ended';
 	/** A Schedule due on no days, so Habitica stops expecting the Daily without it being deleted */
@@ -73,7 +75,7 @@ class DailySync {
 		$tz = $this->preferences->timezone($uid);
 		$now = \DateTimeImmutable::createFromFormat('U', (string)$this->timeFactory->getTime()) ?: new \DateTimeImmutable();
 		$replacements = DailyPlanner::replacements($state->existingLinks(), $state->dailyLinks(), $tasks, $state->todos);
-		$this->replace($uid, $habitica, $credentials, $state, $replacements, $dailies, $settings['timezoneOffset'], $tz, $result);
+		$this->replace($uid, $habitica, $credentials, $state, $replacements, $dailies, $settings['timezoneOffset'], $tz, $now, $result);
 		['plan' => $plan, 'today' => $today, 'tickDay' => $tickDay, 'offset' => $offset] = $this->load($settings, $dailies, $state, $tasks, $state->todos);
 
 		$byKey = [];
@@ -154,8 +156,9 @@ class DailySync {
 			if ($listTagId === null) {
 				continue;
 			}
+			$reminders = $this->newReminders($uid, $task, $tz, $now);
 			try {
-				$created = $habitica->createDaily($credentials, $this->pairs->newDaily($uid, $task, $listTagId) + $schedule->toDaily($offset));
+				$created = $habitica->createDaily($credentials, $this->pairs->newDaily($uid, $task, $listTagId) + $schedule->toDaily($offset) + ['reminders' => $reminders['reminders']]);
 			} catch (InvalidCredentialsException $e) {
 				throw $e;
 			} catch (HabiticaException $e) {
@@ -163,8 +166,8 @@ class DailySync {
 				$result->fail($task->fields->title . ': ' . $e->getMessage());
 				continue;
 			}
-			$link = $this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, Json::stringAt($created, 'id') ?? '', $task->fields, null, Link::TYPE_DAILY);
-			$link->setBaselineHashes([self::SCHEDULE => $schedule->fingerprint()] + $link->baselineHashes());
+			$link = $this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, Json::stringAt($created, 'id') ?? '', $task->fields, $reminders['appReminder'], Link::TYPE_DAILY);
+			$link->setBaselineHashes(self::dailyBaseline($schedule, $reminders['times']) + $link->baselineHashes());
 			$this->remember($link, $this->taskLists->taskData($task->calendarId, $task->objectUri), $tz);
 			$state->addDailyLink($link);
 			$result->createdInHabitica++;
@@ -188,7 +191,7 @@ class DailySync {
 	 * @param array<string, array<array-key, mixed>> $dailies Every Daily by Habitica ID, kept up to date
 	 * @throws InvalidCredentialsException
 	 */
-	private function replace(string $uid, HabiticaClient $habitica, Credentials $credentials, SyncState $state, array $replacements, array &$dailies, int $offset, \DateTimeZone $tz, SyncResult $result): void {
+	private function replace(string $uid, HabiticaClient $habitica, Credentials $credentials, SyncState $state, array $replacements, array &$dailies, int $offset, \DateTimeZone $tz, \DateTimeImmutable $now, SyncResult $result): void {
 		$listTags = [];
 		foreach ($state->lists as $list) {
 			$listTags[$list->getCalendarId()] = $list->getListTagId();
@@ -200,15 +203,16 @@ class DailySync {
 			if ($listTagId === null) {
 				continue;
 			}
-			$daily = $this->pairs->newDaily($uid, $task, $listTagId) + $schedule->toDaily($offset) + ['checklist' => self::checklist($state->todos[$todoId] ?? [])];
+			$reminders = $this->newReminders($uid, $task, $tz, $now);
+			$daily = $this->pairs->newDaily($uid, $task, $listTagId) + $schedule->toDaily($offset) + ['checklist' => self::checklist($state->todos[$todoId] ?? []), 'reminders' => $reminders['reminders']];
 			$created = $this->swap($uid, $task->fields->title, fn () => $habitica->createDaily($credentials, $daily), fn () => $habitica->deleteTodo($credentials, $todoId), fn (string $id) => $habitica->deleteDaily($credentials, $id), $result);
 			if ($created === null) {
 				continue;
 			}
 			$this->links->deleteForParent($uid, $todoId);
 			$this->links->delete($link);
-			$new = $this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, (string)Json::stringAt($created, 'id'), $task->fields, null, Link::TYPE_DAILY);
-			$new->setBaselineHashes([self::SCHEDULE => $schedule->fingerprint()] + $new->baselineHashes());
+			$new = $this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, (string)Json::stringAt($created, 'id'), $task->fields, $reminders['appReminder'], Link::TYPE_DAILY);
+			$new->setBaselineHashes(self::dailyBaseline($schedule, $reminders['times']) + $new->baselineHashes());
 			$this->remember($new, $this->taskLists->taskData($task->calendarId, $task->objectUri), $tz);
 			$state->replaceTodoLink($link, $new);
 			$dailies[(string)$new->getHabiticaId()] = $created;
@@ -273,6 +277,13 @@ class DailySync {
 		$result->createdInHabitica++;
 		$result->deletedInHabitica++;
 		return $created;
+	}
+
+	/**
+	 * @return array<string, string> The Schedule and reminder fingerprints of a new Daily's Baseline
+	 */
+	private static function dailyBaseline(DailySchedule $schedule, ?string $times): array {
+		return $times !== null ? [self::SCHEDULE => $schedule->fingerprint(), self::REMINDERS => $times] : [self::SCHEDULE => $schedule->fingerprint()];
 	}
 
 	/**
@@ -355,7 +366,42 @@ class DailySync {
 			}
 		}
 
-		if ($plan->nextcloud !== [] || $toNextcloud !== null) {
+		// Reminders are times of day on a Daily: a task due at a time has its alarms turned into
+		// them, while one due on a date alone keeps its alarms to itself.
+		$timesHash = $baseline[self::REMINDERS] ?? null;
+		$timesToNextcloud = null;
+		$timesToHabitica = null;
+		$appReminder = $link->getAppReminder();
+		if ($task->dueTime !== null && !$ended) {
+			$oursTimes = TaskMapper::reminderTimes($task->fields, $tz);
+			$theirsTimes = array_values(array_diff(TaskMapper::dailyReminderTimes($daily, $tz), $appReminder !== null ? [$appReminder] : []));
+			sort($theirsTimes);
+			$oursHash = implode(',', $oursTimes);
+			$theirsHash = implode(',', $theirsTimes);
+			if ($oursHash !== $theirsHash) {
+				// Without a Baseline, Habitica's reminders stand.
+				$base = $timesHash ?? $oursHash;
+				$habiticaWins = match (true) {
+					$theirsHash !== $base && $oursHash === $base => true,
+					$oursHash !== $base && $theirsHash === $base => false,
+					default => $dailyModified > $task->lastModified,
+				};
+				if ($habiticaWins) {
+					$timesToNextcloud = $theirsTimes;
+				} else {
+					$timesToHabitica = $oursTimes;
+				}
+			}
+			$timesHash = $timesToNextcloud !== null ? $theirsHash : $oursHash;
+			$final = $timesToNextcloud ?? $oursTimes;
+			$newAppReminder = $final === [] ? $this->dueTimeReminder($uid, $task, $tz) : null;
+			if ($newAppReminder !== $appReminder) {
+				$timesToHabitica ??= $final;
+				$appReminder = $newAppReminder;
+			}
+		}
+
+		if ($plan->nextcloud !== [] || $toNextcloud !== null || $timesToNextcloud !== null) {
 			$ics = $this->taskLists->taskData($task->calendarId, $task->objectUri) ?? throw new \RuntimeException('The task could not be read');
 			if ($plan->nextcloud !== []) {
 				$ics = TaskMapper::applyToVTodo($ics, $plan->merged, $plan->nextcloud, $now, $tz, $this->preferences->difficultyMap($uid)) ?? throw new \RuntimeException('The task could not be read');
@@ -364,6 +410,9 @@ class DailySync {
 				$current = Occurrences::currentDay($ics, $tz) ?? $today;
 				$day = $toNextcloud->dueOnOrAfter($current) ?? $current;
 				$ics = Occurrences::reschedule($ics, $toNextcloud->repeatRule(), $day, $tz, $now) ?? throw new \RuntimeException('The task could not be read');
+			}
+			if ($timesToNextcloud !== null) {
+				$ics = TaskMapper::applyReminderTimes($ics, $timesToNextcloud, $tz, $now) ?? $ics;
 			}
 			$this->taskLists->updateTask($task->calendarId, $task->objectUri, $ics);
 			$result->updatedInNextcloud++;
@@ -376,6 +425,9 @@ class DailySync {
 		if ($toHabitica !== null) {
 			$update += $toHabitica->toDaily($offset);
 		}
+		if ($timesToHabitica !== null) {
+			$update['reminders'] = TaskMapper::dailyReminders([...$timesToHabitica, ...($appReminder !== null ? [$appReminder] : [])], $daily, $tz, $today);
+		}
 		if ($noDays) {
 			$update += self::NO_DAYS;
 			$this->activity->record($uid, Activity::SERIES_ENDED, $plan->merged->title);
@@ -386,14 +438,47 @@ class DailySync {
 		}
 
 		$hashes = $plan->merged->hashes();
+		if ($timesHash !== null) {
+			$hashes = [self::REMINDERS => $timesHash] + $hashes;
+		}
 		if ($scheduleHash !== null) {
 			$hashes = [self::SCHEDULE => $scheduleHash] + $hashes;
 		}
-		if ($hashes !== $baseline || $wrote) {
+		if ($hashes !== $baseline || $wrote || $appReminder !== $link->getAppReminder()) {
 			$link->setBaselineHashes($hashes);
+			$link->setAppReminder($appReminder);
 			$link->setSyncedAt($this->timeFactory->getTime());
 			$this->links->update($link);
 		}
+	}
+
+	/**
+	 * The Daily reminder the app adds at a task's due time, when the user wants one and the task
+	 * has no reminders of its own (ADR 0007).
+	 *
+	 * @return string|null The time of day ("HH:MM", in $tz)
+	 */
+	private function dueTimeReminder(string $uid, NextcloudTask $task, \DateTimeZone $tz): ?string {
+		$due = $task->dueTime !== null ? \DateTimeImmutable::createFromFormat('Y-m-d\\TH:i:s\\Z', $task->dueTime, new \DateTimeZone('UTC')) : false;
+		return $due !== false && $this->preferences->dueTimeReminder($uid) ? $due->setTimezone($tz)->format('H:i') : null;
+	}
+
+	/**
+	 * A new Daily's reminders for a task, and the Due-Time Reminder among them.
+	 *
+	 * @return array{reminders: list<array{time: string, id?: string}>, appReminder: string|null, times: string|null} $times is the Baseline's fingerprint
+	 */
+	private function newReminders(string $uid, NextcloudTask $task, \DateTimeZone $tz, \DateTimeImmutable $now): array {
+		if ($task->dueTime === null) {
+			return ['reminders' => [], 'appReminder' => null, 'times' => null];
+		}
+		$times = TaskMapper::reminderTimes($task->fields, $tz);
+		$appReminder = $times === [] ? $this->dueTimeReminder($uid, $task, $tz) : null;
+		return [
+			'reminders' => TaskMapper::dailyReminders([...$times, ...($appReminder !== null ? [$appReminder] : [])], [], $tz, $now->setTimezone($tz)->format('Y-m-d')),
+			'appReminder' => $appReminder,
+			'times' => implode(',', $times),
+		];
 	}
 
 	/**

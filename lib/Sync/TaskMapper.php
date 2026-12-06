@@ -412,6 +412,118 @@ final class TaskMapper {
 	}
 
 	/**
+	 * The times of day ("HH:MM", in $tz) a task's reminders go off, the way a Daily keeps them.
+	 *
+	 * @return list<string>
+	 */
+	public static function reminderTimes(TaskFields $fields, \DateTimeZone $tz): array {
+		$times = [];
+		foreach ($fields->reminders as $moment) {
+			$at = \DateTimeImmutable::createFromFormat(self::MOMENT, $moment, new \DateTimeZone('UTC'));
+			if ($at !== false) {
+				$times[] = $at->setTimezone($tz)->format('H:i');
+			}
+		}
+		$times = array_values(array_unique($times));
+		sort($times);
+		return $times;
+	}
+
+	/**
+	 * The times of day ("HH:MM", in $tz) a Daily's reminders go off. Habitica keeps a whole moment
+	 * for each, of which only the time of day counts.
+	 *
+	 * @param array<array-key, mixed> $daily
+	 * @return array<string, string> Time of day by reminder ID
+	 */
+	public static function dailyReminderTimes(array $daily, \DateTimeZone $tz): array {
+		$times = [];
+		foreach (self::todoReminders($daily) as $id => $moment) {
+			$at = \DateTimeImmutable::createFromFormat(self::MOMENT, $moment, new \DateTimeZone('UTC'));
+			if ($at !== false) {
+				$times[(string)$id] = $at->setTimezone($tz)->format('H:i');
+			}
+		}
+		asort($times);
+		return $times;
+	}
+
+	/**
+	 * A Daily's reminders at these times of day, keeping the IDs of those it already has.
+	 *
+	 * @param list<string> $times "HH:MM" in $tz
+	 * @param array<array-key, mixed> $daily The Daily as it is
+	 * @param string $day Any day ("YYYY-MM-DD"); Habitica only reads the time of day
+	 * @return list<array{time: string, id?: string}>
+	 */
+	public static function dailyReminders(array $times, array $daily, \DateTimeZone $tz, string $day): array {
+		$ids = array_flip(self::dailyReminderTimes($daily, $tz));
+		$reminders = [];
+		foreach (array_unique($times) as $time) {
+			$at = \DateTimeImmutable::createFromFormat('!Y-m-d H:i', $day . ' ' . $time, $tz);
+			if ($at === false) {
+				continue;
+			}
+			$reminder = ['time' => $at->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\\TH:i:s.000\\Z')];
+			if (isset($ids[$time])) {
+				$reminder['id'] = $ids[$time];
+			}
+			$reminders[] = $reminder;
+		}
+		return $reminders;
+	}
+
+	/**
+	 * Give a Recurring Task alarms at these times of day, relative to its due time so they repeat
+	 * with it. Alarms already going off at one of the times stay as they are.
+	 *
+	 * @param list<string> $times "HH:MM" in $tz
+	 * @return string|null The updated object, or null when it has no due time
+	 */
+	public static function applyReminderTimes(string $ics, array $times, \DateTimeZone $tz, \DateTimeInterface $now): ?string {
+		[$calendar, $todo] = self::parse($ics) ?? [null, null];
+		$due = $todo !== null ? self::property($todo, 'DUE') : null;
+		if ($calendar === null || $todo === null || !$due instanceof DateTimeProperty || !$due->hasTime()) {
+			return null;
+		}
+		$dueAt = \DateTimeImmutable::createFromInterface($due->getDateTime($tz))->setTimezone($tz);
+
+		$kept = [];
+		$title = self::text($todo, 'SUMMARY');
+		/** @psalm-suppress MixedAssignment sabre types select() as a plain array */
+		foreach ($todo->select('VALARM') as $alarm) {
+			if (!$alarm instanceof VAlarm) {
+				continue;
+			}
+			try {
+				$time = \DateTimeImmutable::createFromInterface($alarm->getEffectiveTriggerTime())->setTimezone($tz)->format('H:i');
+			} catch (\Throwable) {
+				$time = null;
+			}
+			if ($time !== null && in_array($time, $times, true) && !in_array($time, $kept, true)) {
+				$kept[] = $time;
+			} else {
+				$todo->remove($alarm);
+			}
+		}
+
+		foreach (array_unique($times) as $time) {
+			[$hours, $minutes] = array_map('intval', explode(':', $time) + [1 => '0']);
+			if (in_array($time, $kept, true)) {
+				continue;
+			}
+			$offset = ($hours * 60 + $minutes) - ((int)$dueAt->format('G') * 60 + (int)$dueAt->format('i'));
+			$alarm = $todo->add('VALARM', ['ACTION' => 'DISPLAY', 'DESCRIPTION' => $title !== '' ? $title : 'Reminder']);
+			if ($alarm instanceof VAlarm) {
+				$alarm->add('TRIGGER', ($offset < 0 ? '-' : '') . 'PT' . intdiv(abs($offset), 60) . 'H' . (abs($offset) % 60) . 'M', ['RELATED' => 'END']);
+			}
+		}
+		self::set($todo, 'LAST-MODIFIED', $now);
+		self::set($todo, 'DTSTAMP', $now);
+		return $calendar->serialize();
+	}
+
+	/**
 	 * The tag IDs a To-Do carries.
 	 *
 	 * @param array<array-key, mixed> $todo

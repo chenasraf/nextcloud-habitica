@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\Habitica\Tests\Unit\Sync;
 
+use OCA\Habitica\Db\Link;
 use OCA\Habitica\Db\SyncedList;
 use OCA\Habitica\Sync\DailyPlan;
 use OCA\Habitica\Sync\DailyPlanner;
@@ -172,5 +173,54 @@ class DailyPlannerTest extends TestCase {
 
 		$this->assertSame(['matched' => ['Physio=d1'], 'toNextcloud' => ['Physio@1'], 'neverDue' => []], self::summary($plan));
 		$this->assertSame([], $plan->toHabitica);
+	}
+
+	private static function link(NextcloudTask $task, string $habiticaId, string $type): Link {
+		$link = new Link();
+		$link->setCalendarId($task->calendarId);
+		$link->setObjectUri($task->objectUri);
+		$link->setHabiticaId($habiticaId);
+		$link->setHabiticaType($type);
+		return $link;
+	}
+
+	public function testATaskThatGainedARepeatRuleSwapsItsOpenToDoForADaily(): void {
+		$repeats = self::task(1, 'Water plants', rule: 'FREQ=WEEKLY;BYDAY=SA');
+		$completedTodo = self::task(1, 'Old chore');
+		$oneOff = self::task(1, 'Buy milk', recurring: false);
+
+		$replacements = DailyPlanner::replacements(
+			[self::link($repeats, 't1', Link::TYPE_TODO), self::link($completedTodo, 't2', Link::TYPE_TODO), self::link($oneOff, 't3', Link::TYPE_TODO)],
+			[],
+			[$repeats, $completedTodo, $oneOff],
+			['t1' => [], 't3' => []],
+		);
+
+		$this->assertSame(['t1'], array_map(fn (array $r) => $r['link']->getHabiticaId(), $replacements['toDaily']));
+		$this->assertSame('weekly', $replacements['toDaily'][0]['schedule']->frequency);
+		$this->assertSame([], $replacements['toTodo']);
+	}
+
+	public function testATaskThatLostItsRepeatRuleSwapsItsDailyForAToDo(): void {
+		$oneOff = self::task(1, 'Call mum', recurring: false);
+		$repeats = self::task(1, 'Stretch');
+		$done = self::task(1, 'Finished', recurring: false, completed: true);
+
+		$replacements = DailyPlanner::replacements([], [
+			'd1' => self::link($oneOff, 'd1', Link::TYPE_DAILY),
+			'd2' => self::link($repeats, 'd2', Link::TYPE_DAILY),
+			'd3' => self::link($done, 'd3', Link::TYPE_DAILY),
+		], [$oneOff, $repeats, $done], []);
+
+		$this->assertSame(['d1'], array_map(fn (array $r) => $r['link']->getHabiticaId(), $replacements['toTodo']));
+		$this->assertSame([], $replacements['toDaily']);
+	}
+
+	public function testAPreviewTakesEveryToDoForOpen(): void {
+		$repeats = self::task(1, 'Water plants');
+
+		$replacements = DailyPlanner::replacements([self::link($repeats, 't1', Link::TYPE_TODO)], [], [$repeats], null);
+
+		$this->assertCount(1, $replacements['toDaily']);
 	}
 }

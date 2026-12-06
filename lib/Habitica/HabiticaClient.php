@@ -370,6 +370,13 @@ class HabiticaClient {
 	}
 
 	/**
+	 * @throws HabiticaException
+	 */
+	public function deleteDaily(Credentials $credentials, string $dailyId): void {
+		$this->deleteTodo($credentials, $dailyId);
+	}
+
+	/**
 	 * @return list<array<array-key, mixed>>
 	 * @throws HabiticaException
 	 */

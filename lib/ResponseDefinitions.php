@@ -100,6 +100,7 @@ namespace OCA\Habitica;
  *   matched: list<HabiticaPreviewItem>,
  *   to_nextcloud: list<HabiticaPreviewItem>,
  *   to_habitica: list<HabiticaDailyPreviewItem>,
+ *   replaced: list<HabiticaDailyPreviewItem>,
  *   never_due: list<string>,
  * }
  *

@@ -259,6 +259,7 @@
                     "matched",
                     "to_nextcloud",
                     "to_habitica",
+                    "replaced",
                     "never_due"
                 ],
                 "properties": {
@@ -275,6 +276,12 @@
                         }
                     },
                     "to_habitica": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/DailyPreviewItem"
+                        }
+                    },
+                    "replaced": {
                         "type": "array",
                         "items": {
                             "$ref": "#/components/schemas/DailyPreviewItem"

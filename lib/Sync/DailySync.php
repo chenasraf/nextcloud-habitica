@@ -53,7 +53,8 @@ class DailySync {
 	 * @throws HabiticaException
 	 */
 	public function plan(HabiticaClient $habitica, Credentials $credentials, SyncState $state, array $tasks): DailyPlan {
-		return $this->load($habitica, $credentials, $state, $tasks)['plan'];
+		$settings = $habitica->getDaySettings($credentials);
+		return $this->load($settings, $this->dailies($habitica, $credentials), $state, $tasks, null)['plan'];
 	}
 
 	/**
@@ -61,9 +62,13 @@ class DailySync {
 	 * @throws HabiticaException
 	 */
 	public function pass(string $uid, HabiticaClient $habitica, Credentials $credentials, SyncState $state, array $tasks, SyncResult $result): void {
-		['plan' => $plan, 'dailies' => $dailies, 'today' => $today, 'tickDay' => $tickDay, 'offset' => $offset] = $this->load($habitica, $credentials, $state, $tasks);
+		$settings = $habitica->getDaySettings($credentials);
+		$dailies = $this->dailies($habitica, $credentials);
 		$tz = $this->preferences->timezone($uid);
 		$now = \DateTimeImmutable::createFromFormat('U', (string)$this->timeFactory->getTime()) ?: new \DateTimeImmutable();
+		$replacements = DailyPlanner::replacements($state->existingLinks(), $state->dailyLinks(), $tasks, $state->todos);
+		$this->replace($uid, $habitica, $credentials, $state, $replacements, $dailies, $settings['timezoneOffset'], $tz, $result);
+		['plan' => $plan, 'today' => $today, 'tickDay' => $tickDay, 'offset' => $offset] = $this->load($settings, $dailies, $state, $tasks, $state->todos);
 
 		$byKey = [];
 		foreach ($tasks as $task) {
@@ -153,6 +158,120 @@ class DailySync {
 				$this->noteApproximate($uid, $link, $task->fields->title);
 			}
 		}
+	}
+
+	/**
+	 * Replace the counterpart of each linked task that gained or lost its repeat rule, carrying its
+	 * fields and checklist over. Habitica can't change a task's type, and an open To-Do's history
+	 * has nothing worth keeping.
+	 *
+	 * @param array{toDaily: list<array{link: Link, task: NextcloudTask, schedule: DailySchedule, approximate: bool}>, toTodo: list<array{link: Link, task: NextcloudTask}>} $replacements
+	 * @param array<string, array<array-key, mixed>> $dailies Every Daily by Habitica ID, kept up to date
+	 * @throws InvalidCredentialsException
+	 */
+	private function replace(string $uid, HabiticaClient $habitica, Credentials $credentials, SyncState $state, array $replacements, array &$dailies, int $offset, \DateTimeZone $tz, SyncResult $result): void {
+		$listTags = [];
+		foreach ($state->lists as $list) {
+			$listTags[$list->getCalendarId()] = $list->getListTagId();
+		}
+
+		foreach ($replacements['toDaily'] as ['link' => $link, 'task' => $task, 'schedule' => $schedule, 'approximate' => $approximate]) {
+			$listTagId = $listTags[$task->calendarId] ?? null;
+			$todoId = (string)$link->getHabiticaId();
+			if ($listTagId === null) {
+				continue;
+			}
+			$daily = $this->pairs->newDaily($uid, $task, $listTagId) + $schedule->toDaily($offset) + ['checklist' => self::checklist($state->todos[$todoId] ?? [])];
+			$created = $this->swap($uid, $task->fields->title, fn () => $habitica->createDaily($credentials, $daily), fn () => $habitica->deleteTodo($credentials, $todoId), fn (string $id) => $habitica->deleteDaily($credentials, $id), $result);
+			if ($created === null) {
+				continue;
+			}
+			$this->links->deleteForParent($uid, $todoId);
+			$this->links->delete($link);
+			$new = $this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, (string)Json::stringAt($created, 'id'), $task->fields->withOutline(''), null, Link::TYPE_DAILY);
+			$new->setBaselineHashes([self::SCHEDULE => $schedule->fingerprint()] + $new->baselineHashes());
+			$this->remember($new, $this->taskLists->taskData($task->calendarId, $task->objectUri), $tz);
+			$state->replaceTodoLink($link, $new);
+			$dailies[(string)$new->getHabiticaId()] = $created;
+			$this->activity->record($uid, Activity::BECAME_DAILY, $task->fields->title);
+			if ($approximate) {
+				$this->noteApproximate($uid, $new, $task->fields->title);
+			}
+		}
+
+		foreach ($replacements['toTodo'] as ['link' => $link, 'task' => $task]) {
+			$listTagId = $listTags[$task->calendarId] ?? null;
+			$dailyId = (string)$link->getHabiticaId();
+			$daily = $dailies[$dailyId] ?? null;
+			if ($listTagId === null || $daily === null) {
+				continue;
+			}
+			$new = $this->pairs->newTodo($uid, $task->withFields($task->fields->withOutline('')), $listTagId);
+			$todo = $new['todo'] + ['checklist' => self::checklist($daily)];
+			$created = $this->swap($uid, $task->fields->title, fn () => $habitica->createTodo($credentials, $todo), fn () => $habitica->deleteDaily($credentials, $dailyId), fn (string $id) => $habitica->deleteTodo($credentials, $id), $result);
+			if ($created === null) {
+				continue;
+			}
+			$this->links->delete($link);
+			$replacement = $this->pairs->link($uid, $task->calendarId, $task->objectUri, $task->uid, (string)Json::stringAt($created, 'id'), $task->fields->withOutline(''), $new['appReminder']);
+			$state->replaceDailyLink($link, $replacement);
+			unset($dailies[$dailyId]);
+			$this->activity->record($uid, Activity::BECAME_TODO, $task->fields->title);
+		}
+	}
+
+	/**
+	 * Create the new counterpart, then delete the old one; when that fails, take the new one back
+	 * so the task never has two.
+	 *
+	 * @param callable(): array<array-key, mixed> $create
+	 * @param callable(): void $deleteOld
+	 * @param callable(string): void $deleteNew
+	 * @return array<array-key, mixed>|null The new counterpart, or null when the swap failed
+	 * @throws InvalidCredentialsException
+	 */
+	private function swap(string $uid, string $title, callable $create, callable $deleteOld, callable $deleteNew, SyncResult $result): ?array {
+		$created = null;
+		try {
+			$created = $create();
+			$deleteOld();
+		} catch (InvalidCredentialsException $e) {
+			throw $e;
+		} catch (HabiticaException $e) {
+			$this->logger->warning('Could not replace the Habitica counterpart of a task', ['uid' => $uid, 'exception' => $e]);
+			$result->fail($title . ': ' . $e->getMessage());
+			$id = $created !== null ? Json::stringAt($created, 'id') : null;
+			if ($id !== null) {
+				try {
+					$deleteNew($id);
+				} catch (HabiticaException $e) {
+					// Left for the user to remove; the task stays linked to its old counterpart.
+					$this->logger->warning('Could not take back a new Habitica counterpart', ['uid' => $uid, 'exception' => $e]);
+				}
+			}
+			return null;
+		}
+		$result->createdInHabitica++;
+		$result->deletedInHabitica++;
+		return $created;
+	}
+
+	/**
+	 * A checklist to carry over to the new counterpart.
+	 *
+	 * @param array<array-key, mixed> $task A To-Do or Daily
+	 * @return list<array{text: string, completed: bool}>
+	 */
+	private static function checklist(array $task): array {
+		$items = [];
+		/** @psalm-suppress MixedAssignment */
+		foreach (Json::asArray($task['checklist'] ?? null) as $item) {
+			$text = is_array($item) ? Json::stringAt($item, 'text') : null;
+			if ($text !== null) {
+				$items[] = ['text' => $text, 'completed' => is_array($item) && ($item['completed'] ?? false) === true];
+			}
+		}
+		return $items;
 	}
 
 	/**
@@ -350,34 +469,40 @@ class DailySync {
 	}
 
 	/**
-	 * @param list<NextcloudTask> $tasks
-	 * @return array{plan: DailyPlan, dailies: array<string, array<array-key, mixed>>, today: string, tickDay: string, offset: int}
-	 *                                                                                                                              Every Daily by ID; today's Habitica Day by the clock, the one ticks count for, and Habitica's time zone offset
+	 * Every Daily by Habitica ID.
+	 *
+	 * @return array<string, array<array-key, mixed>>
 	 * @throws HabiticaException
 	 */
-	private function load(HabiticaClient $habitica, Credentials $credentials, SyncState $state, array $tasks): array {
-		$settings = $habitica->getDaySettings($credentials);
+	private function dailies(HabiticaClient $habitica, Credentials $credentials): array {
 		$dailies = [];
-		$unlinkedDailies = [];
 		foreach ($habitica->listDailies($credentials) as $daily) {
 			$id = Json::stringAt($daily, 'id');
-			if ($id === null) {
-				continue;
-			}
-			$dailies[$id] = $daily;
-			if ($state->linkForDaily($id) === null) {
-				$unlinkedDailies[$id] = $daily;
+			if ($id !== null) {
+				$dailies[$id] = $daily;
 			}
 		}
+		return $dailies;
+	}
+
+	/**
+	 * @param array{timezoneOffset: int, dayStart: int, lastCron: int|null} $settings
+	 * @param array<string, array<array-key, mixed>> $dailies Every Daily by Habitica ID
+	 * @param list<NextcloudTask> $tasks
+	 * @param array<array-key, mixed>|null $openTodos Open To-Dos by Habitica ID, when known
+	 * @return array{plan: DailyPlan, today: string, tickDay: string, offset: int} Today's Habitica Day by the clock, the one ticks count for, and Habitica's time zone offset
+	 */
+	private function load(array $settings, array $dailies, SyncState $state, array $tasks, ?array $openTodos): array {
+		$unlinkedDailies = array_filter($dailies, fn (string $id): bool => $state->linkForDaily($id) === null, ARRAY_FILTER_USE_KEY);
 		$unlinked = array_values(array_filter($tasks, fn (NextcloudTask $task): bool => $state->linkForTask($task->calendarId, $task->objectUri) === null));
 		$time = $this->timeFactory->getTime();
 
 		return [
-			'plan' => DailyPlanner::plan($state->lists, $unlinked, $unlinkedDailies, $settings['timezoneOffset']),
-			'dailies' => $dailies,
+			'plan' => DailyPlanner::plan($state->lists, $unlinked, $unlinkedDailies, $settings['timezoneOffset'], DailyPlanner::replacements($state->existingLinks(), $state->dailyLinks(), $tasks, $openTodos)),
 			'today' => HabiticaDay::at($time, $settings['timezoneOffset'], $settings['dayStart']),
 			'tickDay' => HabiticaDay::current($time, $settings['lastCron'], $settings['timezoneOffset'], $settings['dayStart']),
 			'offset' => $settings['timezoneOffset'],
 		];
 	}
+
 }

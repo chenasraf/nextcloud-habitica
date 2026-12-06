@@ -108,6 +108,7 @@ describe('SyncPreferences', () => {
       matched: [{ title: 'Meditate', list: 'Home' }],
       to_nextcloud: [{ title: 'Stretch', list: 'Home' }],
       to_habitica: [],
+      replaced: [],
       never_due: [],
     }
 

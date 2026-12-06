@@ -56,6 +56,8 @@ export interface DailiesPreview {
   to_nextcloud: PreviewItem[]
   /** Repeating tasks that will get a Daily; an approximate one repeats in a way Habitica can't */
   to_habitica: (PreviewItem & { approximate: boolean })[]
+  /** Repeating tasks linked to a To-Do, which a Daily will replace */
+  replaced: (PreviewItem & { approximate: boolean })[]
   never_due: string[]
 }
 
@@ -127,11 +129,17 @@ export default defineComponent({
             '%n repeating tasks will be added to Habitica as Dailies',
             preview.to_habitica.length,
           ),
-          items: preview.to_habitica.map((item) => ({
-            title: item.title,
-            list: item.list,
-            note: item.approximate ? this.strings.approximate : undefined,
-          })),
+          items: preview.to_habitica.map((item) => this.withNote(item)),
+        },
+        {
+          key: 'replaced',
+          label: n(
+            'habitica',
+            '%n repeating task has a To-Do in Habitica, which a Daily will replace',
+            '%n repeating tasks have To-Dos in Habitica, which Dailies will replace',
+            preview.replaced.length,
+          ),
+          items: preview.replaced.map((item) => this.withNote(item)),
         },
         {
           key: 'never-due',
@@ -150,6 +158,13 @@ export default defineComponent({
     this.load()
   },
   methods: {
+    withNote(item: PreviewItem & { approximate: boolean }): ReviewItem {
+      return {
+        title: item.title,
+        list: item.list,
+        note: item.approximate ? this.strings.approximate : undefined,
+      }
+    },
     async load() {
       try {
         this.loading = true

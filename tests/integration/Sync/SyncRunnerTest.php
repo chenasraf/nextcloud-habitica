@@ -1501,4 +1501,95 @@ class SyncRunnerTest extends TestCase {
 		$this->assertSame([], $this->habitica->dailyUpdates);
 		$this->assertStringContainsString("RRULE:FREQ=DAILY;INTERVAL=3\r\n", $this->mineObject());
 	}
+
+	public function testATaskThatGainsARepeatRuleSwapsItsToDoForADaily(): void {
+		$this->turnOnDailies();
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Water plants\r\nDESCRIPTION:Balcony too\r\nPRIORITY:1\r\nDUE;VALUE=DATE:20270116");
+		$this->runner()->run(self::UID);
+		$todoId = $this->onlyTodoId();
+		$this->habitica->todos[$todoId]['checklist'] = [['id' => 'i1', 'text' => 'Ferns', 'completed' => true]];
+		$this->editTask($this->calendarId, 'mine', "SUMMARY:Water plants\r\nDESCRIPTION:Balcony too\r\nPRIORITY:1\r\nDTSTART;VALUE=DATE:20270116\r\nDUE;VALUE=DATE:20270116\r\nRRULE:FREQ=WEEKLY;BYDAY=SA");
+
+		$this->runner()->run(self::UID);
+		$this->runner()->run(self::UID);
+
+		$this->assertSame([], $this->habitica->todos);
+		$this->assertSame([$todoId], $this->habitica->deleted);
+		$daily = $this->createdDaily();
+		$this->assertSame('Water plants', $daily['text']);
+		$this->assertSame('Balcony too', $daily['notes']);
+		$this->assertSame(2.0, $daily['priority']);
+		$this->assertSame([['text' => 'Ferns', 'completed' => true]], $daily['checklist']);
+		$this->assertSame(['m' => false, 't' => false, 'w' => false, 'th' => false, 'f' => false, 's' => true, 'su' => false], $daily['repeat']);
+		$links = array_values(array_filter($this->links->findForUser(self::UID), fn ($link) => !$link->isChecklistItem()));
+		$this->assertCount(1, $links);
+		$this->assertTrue($links[0]->isDaily());
+		$this->assertSame(['added_to_habitica: Water plants', 'became_daily: Water plants'], $this->activity());
+		$this->assertSame([], $this->habitica->scores);
+	}
+
+	public function testATaskThatLosesItsRepeatRuleSwapsItsDailyForAToDo(): void {
+		$this->turnOnDailies();
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Physio\r\nDTSTART;VALUE=DATE:20270118\r\nDUE;VALUE=DATE:20270118\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,TH");
+		$this->runner()->run(self::UID);
+		$dailyId = (string)$this->createdDaily()['id'];
+		$this->habitica->dailies[$dailyId]['checklist'] = [['id' => 'i1', 'text' => 'Squats', 'completed' => false]];
+		$this->editTask($this->calendarId, 'mine', "SUMMARY:Physio\r\nDUE;VALUE=DATE:20270118");
+
+		$this->runner()->run(self::UID);
+		$this->runner()->run(self::UID);
+
+		$this->assertSame([$dailyId], $this->habitica->deletedDailies);
+		$todo = $this->habitica->todos[$this->onlyTodoId()];
+		$this->assertSame('Physio', $todo['text']);
+		$this->assertSame([['text' => 'Squats', 'completed' => false]], array_map(fn (array $item) => ['text' => $item['text'], 'completed' => $item['completed']], $todo['checklist']));
+		$this->assertNotNull($todo['date']);
+		$links = array_values(array_filter($this->links->findForUser(self::UID), fn ($link) => !$link->isChecklistItem()));
+		$this->assertCount(1, $links);
+		$this->assertFalse($links[0]->isDaily());
+		$this->assertSame(['added_to_habitica: Physio', 'became_todo: Physio'], $this->activity());
+	}
+
+	public function testACompletedToDoIsNeverSwapped(): void {
+		$this->turnOnDailies();
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Water plants\r\nDUE;VALUE=DATE:20270116");
+		$this->runner()->run(self::UID);
+		$todoId = $this->onlyTodoId();
+		$this->habitica->completed[$todoId] = ['completed' => true] + $this->habitica->todos[$todoId];
+		unset($this->habitica->todos[$todoId]);
+		$this->editTask($this->calendarId, 'mine', "SUMMARY:Water plants\r\nDTSTART;VALUE=DATE:20270116\r\nDUE;VALUE=DATE:20270116\r\nRRULE:FREQ=WEEKLY");
+
+		$this->runner()->run(self::UID);
+
+		$this->assertSame([], $this->habitica->deleted);
+		$this->assertSame([], array_filter($this->habitica->dailies, fn (array $daily): bool => str_starts_with((string)$daily['id'], 'daily-')));
+	}
+
+	public function testAFailedSwapKeepsTheOldCounterpart(): void {
+		$this->turnOnDailies();
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Water plants\r\nDUE;VALUE=DATE:20270116");
+		$this->runner()->run(self::UID);
+		$todoId = $this->onlyTodoId();
+		$this->habitica->failingTitles = ['Water plants'];
+		$this->editTask($this->calendarId, 'mine', "SUMMARY:Water plants\r\nDTSTART;VALUE=DATE:20270116\r\nDUE;VALUE=DATE:20270116\r\nRRULE:FREQ=WEEKLY");
+
+		$result = $this->runner()->run(self::UID);
+
+		$this->assertCount(1, $result->errors);
+		$this->assertSame([], $this->habitica->deleted);
+		$this->assertArrayHasKey($todoId, $this->habitica->todos);
+		$this->assertSame($todoId, $this->links->findForUser(self::UID)[0]->getHabiticaId());
+	}
+
+	public function testWithoutDailiesARepeatingTaskKeepsItsToDo(): void {
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Water plants\r\nDUE;VALUE=DATE:20270116");
+		$this->runner()->run(self::UID);
+		$todoId = $this->onlyTodoId();
+		$this->editTask($this->calendarId, 'mine', "SUMMARY:Water plants\r\nDTSTART;VALUE=DATE:20270116\r\nDUE;VALUE=DATE:20270116\r\nRRULE:FREQ=WEEKLY");
+
+		$this->runner()->run(self::UID);
+
+		$this->assertSame([], $this->habitica->deleted);
+		$this->assertArrayHasKey($todoId, $this->habitica->todos);
+	}
 }

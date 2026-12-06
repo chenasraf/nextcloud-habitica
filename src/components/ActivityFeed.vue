@@ -113,6 +113,12 @@ export default defineComponent({
             'Habitica cannot repeat "{title}" exactly; its Daily is due on the nearest days it can',
             vars,
           )
+        case 'became_daily':
+          // TRANSLATORS: "To-Do" and "Daily" are Habitica task types
+          return t('habitica', '"{title}" repeats now, so its To-Do became a Daily', vars)
+        case 'became_todo':
+          // TRANSLATORS: "To-Do" and "Daily" are Habitica task types
+          return t('habitica', '"{title}" no longer repeats, so its Daily became a To-Do', vars)
         case 'missed':
           // TRANSLATORS: A Habitica Daily that was not done on the day it was due
           return t('habitica', 'Missed "{title}"', vars)

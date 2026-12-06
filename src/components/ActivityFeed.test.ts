@@ -62,6 +62,23 @@ describe('ActivityFeed', () => {
     )
   })
 
+  it('says when a task swapped between a To-Do and a Daily', async () => {
+    ocs.get.mockResolvedValue({
+      data: {
+        items: [
+          item({ type: 'became_daily', title: 'Water plants' }),
+          item({ id: 2, type: 'became_todo', title: 'Call mum' }),
+        ],
+        more: false,
+      },
+    })
+    const wrapper = mount(ActivityFeed)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('"Water plants" repeats now, so its To-Do became a Daily')
+    expect(wrapper.text()).toContain('"Call mum" no longer repeats, so its Daily became a To-Do')
+  })
+
   it('reports a level-up instead of experience', async () => {
     ocs.get.mockResolvedValue({
       data: { items: [item({ level_up: true, gp: 2 })], more: false },

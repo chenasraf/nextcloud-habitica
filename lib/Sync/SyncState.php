@@ -38,7 +38,7 @@ final class SyncState {
 	 */
 	public function __construct(
 		public readonly array $lists,
-		public readonly array $todos,
+		public array $todos,
 		array $links,
 	) {
 		$this->existingLinks = [];
@@ -68,6 +68,23 @@ final class SyncState {
 	public function addLink(Link $link): void {
 		$this->linksByTask[$link->getCalendarId() . '/' . $link->getObjectUri()] = $link;
 		$this->linksByTodo[$link->getHabiticaId()] = $link;
+	}
+
+	/**
+	 * The task's To-Do was replaced by a Daily: the To-Do passes leave the old pair alone.
+	 */
+	public function replaceTodoLink(Link $todoLink, Link $dailyLink): void {
+		$this->touch($todoLink);
+		unset($this->linksByTodo[$todoLink->getHabiticaId()], $this->todos[$todoLink->getHabiticaId()]);
+		$this->addDailyLink($dailyLink);
+	}
+
+	/**
+	 * The task's Daily was replaced by a To-Do.
+	 */
+	public function replaceDailyLink(Link $dailyLink, Link $todoLink): void {
+		unset($this->dailyLinks[$dailyLink->getHabiticaId()]);
+		$this->addLink($todoLink);
 	}
 
 	public function addDailyLink(Link $link): void {

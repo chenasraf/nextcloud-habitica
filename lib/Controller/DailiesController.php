@@ -83,7 +83,11 @@ final class DailiesController extends OCSController {
 		foreach ($plan->toHabitica as ['task' => $task, 'approximate' => $approximate]) {
 			$toHabitica[] = ['title' => $task->fields->title, 'list' => $names[$task->calendarId] ?? '', 'approximate' => $approximate];
 		}
-		return new DataResponse(['matched' => $matched, 'to_nextcloud' => $toNextcloud, 'to_habitica' => $toHabitica, 'never_due' => $neverDue]);
+		$replaced = [];
+		foreach ($plan->toDaily as ['task' => $task, 'approximate' => $approximate]) {
+			$replaced[] = ['title' => $task->fields->title, 'list' => $names[$task->calendarId] ?? '', 'approximate' => $approximate];
+		}
+		return new DataResponse(['matched' => $matched, 'to_nextcloud' => $toNextcloud, 'to_habitica' => $toHabitica, 'replaced' => $replaced, 'never_due' => $neverDue]);
 	}
 
 	/**

@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace OCA\Habitica\Sync;
 
+use OCA\Habitica\Db\Link;
 use OCA\Habitica\Db\SyncedList;
 use OCA\Habitica\Tasks\NextcloudTask;
 use OCA\Habitica\Util\Json;
@@ -15,7 +16,8 @@ use OCA\Habitica\Util\Json;
  * Plans what happens to Dailies and Recurring Tasks that have no Link yet: an open Recurring Task
  * with the same title as a Daily is linked to it instead of duplicated, every other Daily gets a
  * Recurring Task in the Synced List its List Tag names, or in the Default List, and every other
- * Recurring Task gets a Daily.
+ * Recurring Task gets a Daily. A linked task that gained or lost its repeat rule has its counterpart
+ * replaced, since Habitica can't change a task's type.
  */
 final class DailyPlanner {
 	/**
@@ -23,8 +25,9 @@ final class DailyPlanner {
 	 * @param list<NextcloudTask> $tasks Unlinked tasks in the Synced Lists
 	 * @param array<array-key, array<array-key, mixed>> $dailies Unlinked Dailies by Habitica ID
 	 * @param int $timezoneOffset Habitica's preferences.timezoneOffset
+	 * @param array{toDaily: list<array{link: Link, task: NextcloudTask, schedule: DailySchedule, approximate: bool}>, toTodo: list<array{link: Link, task: NextcloudTask}>} $replacements From {@see replacements()}
 	 */
-	public static function plan(array $lists, array $tasks, array $dailies, int $timezoneOffset): DailyPlan {
+	public static function plan(array $lists, array $tasks, array $dailies, int $timezoneOffset, array $replacements = ['toDaily' => [], 'toTodo' => []]): DailyPlan {
 		$active = [];
 		foreach ($lists as $list) {
 			if ($list->getFirstSyncedAt() !== null) {
@@ -95,6 +98,45 @@ final class DailyPlanner {
 			}
 		}
 
-		return new DailyPlan($matches, $toNextcloud, $neverDue, $toHabitica);
+		return new DailyPlan($matches, $toNextcloud, $neverDue, $toHabitica, $replacements['toDaily'], $replacements['toTodo']);
+	}
+
+	/**
+	 * Linked tasks whose repeat rule no longer matches their counterpart: a task that gained one
+	 * replaces its open To-Do with a Daily, and one that lost it replaces its Daily with a To-Do.
+	 * A completed To-Do keeps its history and is never replaced.
+	 *
+	 * @param list<Link> $todoLinks To-Do Links
+	 * @param array<array-key, Link> $dailyLinks Daily Links
+	 * @param list<NextcloudTask> $tasks Every task in the active Synced Lists
+	 * @param array<array-key, mixed>|null $openTodos Open To-Dos by Habitica ID; null when not known, as for a preview, taking every To-Do for open
+	 * @return array{toDaily: list<array{link: Link, task: NextcloudTask, schedule: DailySchedule, approximate: bool}>, toTodo: list<array{link: Link, task: NextcloudTask}>}
+	 */
+	public static function replacements(array $todoLinks, array $dailyLinks, array $tasks, ?array $openTodos): array {
+		$byKey = [];
+		foreach ($tasks as $task) {
+			if ($task->isOpen() && !$task->isSubtask() && $task->fields->title !== '') {
+				$byKey[$task->calendarId . '/' . $task->objectUri] = $task;
+			}
+		}
+
+		$toDaily = [];
+		foreach ($todoLinks as $link) {
+			$task = $byKey[$link->getCalendarId() . '/' . $link->getObjectUri()] ?? null;
+			$converted = $task?->repeat !== null ? DailySchedule::fromRule($task->repeat) : null;
+			if ($task !== null && $converted !== null && ($openTodos === null || isset($openTodos[$link->getHabiticaId()]))) {
+				$toDaily[] = ['link' => $link, 'task' => $task, 'schedule' => $converted['schedule'], 'approximate' => $converted['approximate']];
+			}
+		}
+
+		$toTodo = [];
+		foreach ($dailyLinks as $link) {
+			$task = $byKey[$link->getCalendarId() . '/' . $link->getObjectUri()] ?? null;
+			if ($task !== null && !$task->recurring) {
+				$toTodo[] = ['link' => $link, 'task' => $task];
+			}
+		}
+
+		return ['toDaily' => $toDaily, 'toTodo' => $toTodo];
 	}
 }

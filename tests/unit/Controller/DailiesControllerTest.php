@@ -62,6 +62,7 @@ class DailiesControllerTest extends TestCase {
 			'matched' => [['title' => 'Meditate', 'list' => 'Home']],
 			'to_nextcloud' => [['title' => 'Stretch', 'list' => 'Home']],
 			'to_habitica' => [['title' => 'Pay rent', 'list' => 'Home', 'approximate' => true]],
+			'replaced' => [],
 			'never_due' => ['Paused'],
 		], $this->controller->preview()->getData());
 	}

@@ -37,6 +37,8 @@ class Activity extends Entity {
 	public const FAILED = 'failed';
 	public const MISSED = 'missed';
 	public const APPROXIMATED = 'approximated';
+	public const BECAME_DAILY = 'became_daily';
+	public const BECAME_TODO = 'became_todo';
 
 	protected string $userId = '';
 	protected string $type = '';

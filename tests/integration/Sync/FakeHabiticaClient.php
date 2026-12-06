@@ -144,6 +144,14 @@ class FakeHabiticaClient extends HabiticaClient {
 		}
 	}
 
+	/** @var list<string> IDs of Dailies deleted */
+	public array $deletedDailies = [];
+
+	public function deleteDaily(Credentials $credentials, string $dailyId): void {
+		$this->deletedDailies[] = $dailyId;
+		unset($this->dailies[$dailyId]);
+	}
+
 	public function scoreDaily(Credentials $credentials, string $dailyId): array {
 		$this->scores[] = 'up:' . $dailyId;
 		$this->dailies[$dailyId]['completed'] = true;

@@ -68,6 +68,8 @@
           <a href="#" @click.prevent="previewDismissed = false">{{ strings.review }}</a>
         </p>
 
+        <WebhookDeliveries @state="status.webhook = $event" />
+
         <ActivityFeed ref="activity" />
       </section>
     </template>
@@ -90,6 +92,7 @@ import { ocs } from '@/axios'
 import ActivityFeed from '@/components/ActivityFeed.vue'
 import CharacterPanel from '@/components/CharacterPanel.vue'
 import SyncPreview from '@/components/SyncPreview.vue'
+import WebhookDeliveries from '@/components/WebhookDeliveries.vue'
 
 export interface SyncStatus {
   connected: boolean
@@ -139,6 +142,7 @@ export default defineComponent({
     SwordIcon,
     SyncIcon,
     SyncPreview,
+    WebhookDeliveries,
   },
   data() {
     return {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\Habitica\Tests\Unit\Service;
 
+use OCA\Habitica\Db\DeliveryMapper;
 use OCA\Habitica\Habitica\Credentials;
 use OCA\Habitica\Habitica\HabiticaClient;
 use OCA\Habitica\Service\WebhookService;
@@ -74,7 +75,7 @@ class WebhookServiceTest extends TestCase {
 			$this->remote = array_values(array_filter($this->remote, fn ($w) => $w['id'] !== $id));
 		});
 
-		$this->service = new WebhookService($this->habitica, $config, $urls, $random, $this->createMock(ITimeFactory::class));
+		$this->service = new WebhookService($this->habitica, $config, $urls, $random, $this->createMock(ITimeFactory::class), $this->createMock(DeliveryMapper::class));
 		$this->credentials = new Credentials('habitica-id', 'secret');
 	}
 

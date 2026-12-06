@@ -33,6 +33,18 @@ namespace OCA\Habitica;
  *   webhook: 'registered'|'failing'|'missing'|null,
  * }
  *
+ * @psalm-type HabiticaDelivery = array{
+ *   at: int,
+ *   outcome: 'synced'|'busy'|'failed',
+ *   duration_ms: int,
+ *   error: string|null,
+ * }
+ *
+ * @psalm-type HabiticaWebhook = array{
+ *   state: 'registered'|'failing'|'missing'|null,
+ *   deliveries: list<HabiticaDelivery>,
+ * }
+ *
  * @psalm-type HabiticaQuestItem = array{
  *   name: string,
  *   have: int,

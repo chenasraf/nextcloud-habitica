@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace OCA\Habitica\Controller;
 
+use OCA\Habitica\Db\Delivery;
+use OCA\Habitica\Db\DeliveryMapper;
 use OCA\Habitica\Db\SyncedListMapper;
 use OCA\Habitica\Habitica\HabiticaException;
 use OCA\Habitica\Habitica\InvalidCredentialsException;
@@ -30,6 +32,7 @@ use OCP\IRequest;
 /**
  * @psalm-api
  * @psalm-import-type HabiticaStatus from ResponseDefinitions
+ * @psalm-import-type HabiticaWebhook from ResponseDefinitions
  * @psalm-import-type HabiticaSyncResult from ResponseDefinitions
  * @psalm-import-type HabiticaSyncPreview from ResponseDefinitions
  */
@@ -43,6 +46,7 @@ final class SyncController extends OCSController {
 		private SyncRunner $runner,
 		private TaskListStore $taskLists,
 		private WebhookService $webhooks,
+		private DeliveryMapper $deliveries,
 		private IL10N $l10n,
 	) {
 		parent::__construct($appName, $request);
@@ -129,6 +133,57 @@ final class SyncController extends OCSController {
 		$uid = $this->requireUser();
 		$result = $this->guard(fn () => $this->runner->run($uid, true));
 		return new DataResponse(['result' => $result->toArray(), 'status' => $this->currentStatus()]);
+	}
+
+	/**
+	 * Get how Habitica's calls to this server for the current user are doing
+	 *
+	 * @return DataResponse<Http::STATUS_OK, HabiticaWebhook, array{}>
+	 *
+	 * 200: The webhook's state and its most recent deliveries, newest first
+	 */
+	#[ApiRoute(verb: 'GET', url: '/api/webhook')]
+	#[NoAdminRequired]
+	public function webhook(): DataResponse {
+		return new DataResponse($this->currentWebhook($this->requireUser()));
+	}
+
+	/**
+	 * Check the current user's webhook now, registering or repairing it as needed
+	 *
+	 * @return DataResponse<Http::STATUS_OK, HabiticaWebhook, array{}>
+	 * @throws OCSBadRequestException No Habitica account is connected, or Habitica rejected its credentials
+	 * @throws OCSException Habitica could not be reached
+	 *
+	 * 200: Webhook checked
+	 */
+	#[ApiRoute(verb: 'POST', url: '/api/webhook')]
+	#[NoAdminRequired]
+	public function checkWebhook(): DataResponse {
+		$uid = $this->requireUser();
+		$credentials = $this->credentials->get($uid);
+		if ($credentials === null) {
+			throw new OCSBadRequestException($this->l10n->t('Connect your Habitica account first.'));
+		}
+		$this->guard(fn () => $this->webhooks->ensure($uid, $credentials));
+		return new DataResponse($this->currentWebhook($uid));
+	}
+
+	/**
+	 * @return HabiticaWebhook
+	 */
+	private function currentWebhook(string $uid): array {
+		$deliveries = [];
+		foreach ($this->deliveries->findForUser($uid) as $delivery) {
+			$outcome = $delivery->getOutcome();
+			$deliveries[] = [
+				'at' => $delivery->getReceivedAt(),
+				'outcome' => in_array($outcome, [Delivery::SYNCED, Delivery::BUSY], true) ? $outcome : Delivery::FAILED,
+				'duration_ms' => $delivery->getDurationMs(),
+				'error' => $delivery->getError(),
+			];
+		}
+		return ['state' => $this->webhooks->state($uid), 'deliveries' => $deliveries];
 	}
 
 	/**

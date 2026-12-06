@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Habitica\Service;
 
 use OCA\Habitica\AppInfo\Application;
+use OCA\Habitica\Db\DeliveryMapper;
 use OCA\Habitica\Habitica\Credentials;
 use OCA\Habitica\Habitica\HabiticaClient;
 use OCA\Habitica\Habitica\HabiticaException;
@@ -40,6 +41,7 @@ class WebhookService {
 		private IURLGenerator $urlGenerator,
 		private ISecureRandom $random,
 		private ITimeFactory $timeFactory,
+		private DeliveryMapper $deliveries,
 	) {
 	}
 
@@ -104,6 +106,7 @@ class WebhookService {
 	}
 
 	public function forget(string $uid): void {
+		$this->deliveries->deleteForUser($uid);
 		$this->config->deleteUserValue($uid, Application::APP_ID, self::KEY_TOKEN_HASH);
 		$this->config->deleteUserValue($uid, Application::APP_ID, self::KEY_STATE);
 	}

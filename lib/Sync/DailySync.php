@@ -70,7 +70,7 @@ class DailySync {
 				continue;
 			}
 			try {
-				$this->completion($uid, $habitica, $credentials, $link, $task, $daily, $tickDay, $tz, $now, $result);
+				$this->completion($uid, $habitica, $credentials, $link, $task, $daily, $today, $tickDay, $tz, $now, $result);
 			} catch (InvalidCredentialsException $e) {
 				throw $e;
 			} catch (\Exception $e) {
@@ -125,35 +125,50 @@ class DailySync {
 		if ($ics === null) {
 			return;
 		}
-		$link->setDailyState(['day' => null, 'from' => null, 'to' => null, 'seen' => Occurrences::read($ics, $tz)]);
+		$link->setDailyState(['day' => null, 'from' => null, 'to' => null, 'held' => null, 'seen' => Occurrences::read($ics, $tz)]);
 		$this->links->update($link);
 	}
 
 	/**
 	 * Bring one Daily and its task in step on completion. A task a client ticked off scores its
-	 * Daily, at most once per Habitica Day. A Daily ticked in Habitica moves its task to the next
-	 * occurrence; un-ticking it on the same Habitica Day moves it back, unless the task has moved since.
+	 * Daily, at most once per Habitica Day; ticked for a Habitica Day that hasn't begun, it is held
+	 * until that day begins. A Daily ticked in Habitica moves its task to the next occurrence;
+	 * un-ticking it on the same Habitica Day moves it back, unless the task has moved since.
 	 *
 	 * @param array<array-key, mixed> $daily
 	 * @throws HabiticaException
 	 * @throws \RuntimeException The task could not be read back for updating
 	 */
-	private function completion(string $uid, HabiticaClient $habitica, Credentials $credentials, Link $link, NextcloudTask $task, array $daily, string $tickDay, \DateTimeZone $tz, \DateTimeImmutable $now, SyncResult $result): void {
+	private function completion(string $uid, HabiticaClient $habitica, Credentials $credentials, Link $link, NextcloudTask $task, array $daily, string $today, string $tickDay, \DateTimeZone $tz, \DateTimeImmutable $now, SyncResult $result): void {
 		$state = $link->dailyState();
 		$stored = $link->getCompletion();
 		$completed = ($daily['completed'] ?? false) === true;
-		$doneToday = $state['day'] === $tickDay;
 		$ics = $this->taskLists->taskData($task->calendarId, $task->objectUri) ?? throw new \RuntimeException('The task could not be read');
 		$reading = Occurrences::read($ics, $tz);
 
-		if (Occurrences::ticked($state['seen'], $reading)) {
-			if (!$doneToday) {
+		if ($state['held'] !== null && $tickDay >= $state['held']) {
+			if ($state['day'] !== $tickDay && !$completed) {
+				$this->pairs->scoreDaily($habitica, $credentials, $uid, (string)$link->getHabiticaId(), $task->fields->title);
+				$result->completedInHabitica++;
+				$completed = true;
+			}
+			$state = ['day' => $tickDay, 'from' => null, 'to' => null, 'held' => null, 'seen' => $state['seen']];
+		}
+		$doneToday = $state['day'] === $tickDay;
+		$ticked = Occurrences::tickedOn($state['seen'], $reading, $ics, $tz);
+
+		if ($ticked !== null) {
+			if ($today > $tickDay && $ticked >= $today) {
+				// Habitica only begins a day when one of its apps runs the reset; scoring before that
+				// would credit the day before.
+				$state['held'] = $today;
+			} elseif (!$doneToday) {
 				// Ticked on both sides since the last sync: Habitica already has it.
 				if (!$completed) {
 					$this->pairs->scoreDaily($habitica, $credentials, $uid, (string)$link->getHabiticaId(), $task->fields->title);
 					$result->completedInHabitica++;
 				}
-				$state = ['day' => $tickDay, 'from' => null, 'to' => null, 'seen' => $state['seen']];
+				$state = ['day' => $tickDay, 'from' => null, 'to' => null, 'held' => $state['held'], 'seen' => $state['seen']];
 			}
 		} elseif ($completed && !$doneToday) {
 			// A task already showing a later occurrence has nothing left to complete.
@@ -164,7 +179,7 @@ class DailySync {
 				$this->activity->record($uid, Activity::COMPLETED, $task->fields->title);
 				$reading = Occurrences::read($moved['ics'], $tz);
 			}
-			$state = ['day' => $tickDay, 'from' => $moved['from'] ?? null, 'to' => $moved['to'] ?? null, 'seen' => $state['seen']];
+			$state = ['day' => $tickDay, 'from' => $moved['from'] ?? null, 'to' => $moved['to'] ?? null, 'held' => $state['held'], 'seen' => $state['seen']];
 		} elseif (!$completed && $doneToday) {
 			if ($state['from'] !== null && $reading['current'] === $state['to']) {
 				$restored = Occurrences::moveTo($ics, $state['from'], $tz, $now) ?? throw new \RuntimeException('The task could not be read');
@@ -172,7 +187,7 @@ class DailySync {
 				$result->updatedInNextcloud++;
 				$reading = Occurrences::read($restored, $tz);
 			}
-			$state = ['day' => null, 'from' => null, 'to' => null, 'seen' => $state['seen']];
+			$state = ['day' => null, 'from' => null, 'to' => null, 'held' => $state['held'], 'seen' => $state['seen']];
 		}
 
 		// What the task looks like now, the app's own moves included, so they aren't taken for ticks.

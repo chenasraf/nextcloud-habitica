@@ -29,7 +29,7 @@ class Version6Date20261205000000 extends SimpleMigrationStep {
 		if ($table->hasColumn('completion')) {
 			return null;
 		}
-		$table->addColumn('completion', Types::STRING, ['notnull' => false, 'length' => 128]);
+		$table->addColumn('completion', Types::STRING, ['notnull' => false, 'length' => 255]);
 		return $schema;
 	}
 }

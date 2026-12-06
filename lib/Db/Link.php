@@ -76,10 +76,10 @@ class Link extends Entity {
 
 	/**
 	 * Where a Daily Link's pair stands: the Habitica Day the Daily was last completed for, the days
-	 * that completion moved the task's occurrence from and to, and the task's occurrences as last
-	 * seen, so a later sync can tell a client ticked one off.
+	 * that completion moved the task's occurrence from and to, the Habitica Day a Held Completion
+	 * awaits, and the task's occurrences as last seen, so a later sync can tell a client ticked one off.
 	 *
-	 * @return array{day: string|null, from: string|null, to: string|null, seen: array{current: string|null, override: string|null, done: bool}|null}
+	 * @return array{day: string|null, from: string|null, to: string|null, held: string|null, seen: array{current: string|null, override: string|null, done: bool}|null}
 	 */
 	public function dailyState(): array {
 		$decoded = Json::asArray(json_decode($this->completion ?? '', true));
@@ -87,6 +87,7 @@ class Link extends Entity {
 			'day' => Json::stringAt($decoded, 'day'),
 			'from' => Json::stringAt($decoded, 'from'),
 			'to' => Json::stringAt($decoded, 'to'),
+			'held' => Json::stringAt($decoded, 'held'),
 			'seen' => isset($decoded['seen']) ? [
 				'current' => Json::stringAt($decoded, 'cur'),
 				'override' => Json::stringAt($decoded, 'over'),
@@ -96,15 +97,16 @@ class Link extends Entity {
 	}
 
 	/**
-	 * @param array{day: string|null, from: string|null, to: string|null, seen: array{current: string|null, override: string|null, done: bool}|null} $state
+	 * @param array{day: string|null, from: string|null, to: string|null, held: string|null, seen: array{current: string|null, override: string|null, done: bool}|null} $state
 	 */
 	public function setDailyState(array $state): void {
 		$seen = $state['seen'];
-		// Compact keys: the column holds 128 characters.
+		// Compact keys: the column holds 255 characters.
 		$stored = array_filter([
 			'day' => $state['day'],
 			'from' => $state['from'],
 			'to' => $state['to'],
+			'held' => $state['held'],
 			'seen' => $seen !== null ? true : null,
 			'cur' => $seen['current'] ?? null,
 			'over' => $seen['override'] ?? null,

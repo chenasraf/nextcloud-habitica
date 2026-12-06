@@ -64,18 +64,28 @@ final class Occurrences {
 	}
 
 	/**
-	 * Whether a client ticked an occurrence off between two readings of the Task.
+	 * The latest occurrence a client ticked off between two readings of the Task.
 	 *
 	 * @param array{current: string|null, override: string|null, done: bool}|null $before Null when the Task was never read
-	 * @param array{current: string|null, override: string|null, done: bool} $now
+	 * @param array{current: string|null, override: string|null, done: bool} $now The reading of $ics
+	 * @return string|null The occurrence's day, or null when nothing was ticked off
 	 */
-	public static function ticked(?array $before, array $now): bool {
+	public static function tickedOn(?array $before, array $now, string $ics, \DateTimeZone $tz): ?string {
 		if ($before === null) {
-			return false;
+			return null;
 		}
-		return ($before['current'] !== null && $now['current'] !== null && $now['current'] > $before['current'])
-			|| ($now['override'] !== null && ($before['override'] === null || $now['override'] > $before['override']))
-			|| ($now['done'] && !$before['done']);
+		$days = [];
+		if ($before['current'] !== null && $now['current'] !== null && $now['current'] > $before['current']) {
+			// Moved forward: the last occurrence it moved past is the one ticked.
+			$days[] = self::lastBefore($ics, $before['current'], $now['current'], $tz) ?? $before['current'];
+		}
+		if ($now['override'] !== null && ($before['override'] === null || $now['override'] > $before['override'])) {
+			$days[] = $now['override'];
+		}
+		if ($now['done'] && !$before['done'] && $now['current'] !== null) {
+			$days[] = $now['current'];
+		}
+		return $days !== [] ? max($days) : null;
 	}
 
 	/**
@@ -90,30 +100,14 @@ final class Occurrences {
 		if ($calendar === null || $todo === null || !isset($todo->RRULE)) {
 			return null;
 		}
-		$base = self::property($todo, 'DTSTART') ?? self::property($todo, 'DUE');
 		$current = self::current($todo);
-		if ($base === null || $current === null) {
+		if ($current === null) {
 			return null;
 		}
 
-		$baseDay = self::day($base, $tz);
 		$from = self::day($current, $tz);
-		// A due later than the start stays that far after each occurrence's start.
-		$gap = self::daysBetween($baseDay, $from);
-
-		try {
-			$occurrences = new RRuleIterator((string)$todo->RRULE, $base->getDateTime($tz));
-		} catch (\Throwable) {
-			return null;
-		}
 		$to = null;
-		for ($steps = 0; $occurrences->valid() && $steps < self::MAX_STEPS; $steps++, $occurrences->next()) {
-			/** @var mixed $occurrence sabre leaves current() untyped */
-			$occurrence = $occurrences->current();
-			if (!$occurrence instanceof \DateTimeInterface) {
-				break;
-			}
-			$day = self::shiftDay(\DateTimeImmutable::createFromInterface($occurrence)->setTimezone($tz)->format('Y-m-d'), $gap);
+		foreach (self::days($todo, null, $tz) as $day) {
 			if ($day > $after) {
 				$to = $day;
 				break;
@@ -143,6 +137,57 @@ final class Occurrences {
 		self::shift($todo, self::daysBetween(self::day($current, $tz), $day), $tz);
 		self::reopen($todo, $now);
 		return $calendar->serialize();
+	}
+
+	/**
+	 * The Task's last occurrence due before $day, counting from the one due on $from.
+	 */
+	private static function lastBefore(string $ics, string $from, string $day, \DateTimeZone $tz): ?string {
+		$todo = self::parse($ics)[1] ?? null;
+		if ($todo === null || !isset($todo->RRULE)) {
+			return null;
+		}
+		$last = null;
+		foreach (self::days($todo, $from, $tz) as $occurrence) {
+			if ($occurrence >= $day) {
+				break;
+			}
+			$last = $occurrence;
+		}
+		return $last;
+	}
+
+	/**
+	 * The days the Task's occurrences are due, in order, from its start or from the one due on $from.
+	 *
+	 * @return \Generator<int, string>
+	 */
+	private static function days(VTodo $todo, ?string $from, \DateTimeZone $tz): \Generator {
+		$base = self::property($todo, 'DTSTART') ?? self::property($todo, 'DUE');
+		$current = self::current($todo);
+		if ($base === null || $current === null || !isset($todo->RRULE)) {
+			return;
+		}
+		// A due later than the start stays that far after each occurrence's start.
+		$gap = self::daysBetween(self::day($base, $tz), self::day($current, $tz));
+		$start = \DateTimeImmutable::createFromInterface($base->getDateTime($tz));
+		if ($from !== null) {
+			// Clients that move a Task forward move its start too, so earlier occurrences are gone from the rule.
+			$start = $start->modify(sprintf('%+d days', self::daysBetween(self::day($current, $tz), $from)));
+		}
+		try {
+			$occurrences = new RRuleIterator((string)$todo->RRULE, $start);
+		} catch (\Throwable) {
+			return;
+		}
+		for ($steps = 0; $occurrences->valid() && $steps < self::MAX_STEPS; $steps++, $occurrences->next()) {
+			/** @var mixed $occurrence sabre leaves current() untyped */
+			$occurrence = $occurrences->current();
+			if (!$occurrence instanceof \DateTimeInterface) {
+				return;
+			}
+			yield self::shiftDay(\DateTimeImmutable::createFromInterface($occurrence)->setTimezone($tz)->format('Y-m-d'), $gap);
+		}
 	}
 
 	private static function isCompleted(VTodo $todo): bool {

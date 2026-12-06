@@ -33,7 +33,7 @@ final class ExpectedColumns {
 			// missing column breaks every sync.
 			self::col('links', 'app_reminder', Types::STRING, ['notnull' => false, 'length' => 32]),
 			self::col('links', 'parent_id', Types::STRING, ['notnull' => false, 'length' => 64]),
-			self::col('links', 'completion', Types::STRING, ['notnull' => false, 'length' => 128]),
+			self::col('links', 'completion', Types::STRING, ['notnull' => false, 'length' => 255]),
 		];
 	}
 

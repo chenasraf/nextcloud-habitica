@@ -1235,4 +1235,58 @@ class SyncRunnerTest extends TestCase {
 
 		$this->assertSame([], $this->habitica->scores);
 	}
+
+	/**
+	 * Today's occurrence ticked in Nextcloud while Habitica's reset is still pending: it last ran
+	 * yesterday morning.
+	 */
+	private function tickedBeforeTheReset(): void {
+		$this->habitica->daySettings['lastCron'] = 1_799_992_800 - 86400;
+		$this->linkedEveryDayDaily();
+		$this->editTask($this->calendarId, 'mine', "SUMMARY:Stretch\r\nDTSTART;VALUE=DATE:20270116\r\nDUE;VALUE=DATE:20270116\r\nRRULE:FREQ=DAILY");
+		$this->runner()->run(self::UID);
+	}
+
+	public function testATickBeforeHabiticasDayBeginsIsHeld(): void {
+		$this->tickedBeforeTheReset();
+
+		$this->assertSame([], $this->habitica->scores);
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270116\r\n", $this->mineObject());
+	}
+
+	public function testAHeldTickScoresOnceTheResetHasRun(): void {
+		$this->tickedBeforeTheReset();
+		$this->habitica->daySettings['lastCron'] = 1_799_992_800;
+
+		$result = $this->runner()->run(self::UID);
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(1, $result->completedInHabitica);
+		$this->assertSame(['up:d1'], $this->habitica->scores);
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270116\r\n", $this->mineObject());
+	}
+
+	public function testAHeldTickAlsoTickedInHabiticaScoresNothingMore(): void {
+		$this->tickedBeforeTheReset();
+		$this->habitica->daySettings['lastCron'] = 1_799_992_800;
+		$this->habitica->dailies['d1']['completed'] = true;
+
+		$this->runner()->run(self::UID);
+
+		$this->assertSame([], $this->habitica->scores);
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270116\r\n", $this->mineObject());
+	}
+
+	public function testATickOnYesterdaysOccurrenceBeforeTheResetScoresAtOnce(): void {
+		$this->habitica->daySettings['lastCron'] = 1_799_992_800 - 86400;
+		$this->turnOnDailies();
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Stretch\r\nDTSTART;VALUE=DATE:20270114\r\nDUE;VALUE=DATE:20270114\r\nRRULE:FREQ=DAILY");
+		$this->addDaily('d1', 'Stretch', ['frequency' => 'daily']);
+		$this->runner()->run(self::UID);
+		$this->editTask($this->calendarId, 'mine', "SUMMARY:Stretch\r\nDTSTART;VALUE=DATE:20270115\r\nDUE;VALUE=DATE:20270115\r\nRRULE:FREQ=DAILY");
+
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(['up:d1'], $this->habitica->scores);
+	}
 }

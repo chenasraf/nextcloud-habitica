@@ -22,6 +22,7 @@ use OCA\Habitica\Tasks\NextcloudTask;
 use OCA\Habitica\Tasks\TaskListStore;
 use OCA\Habitica\Util\Json;
 use OCP\BackgroundJob\IJobList;
+use OCP\IDBConnection;
 use OCP\Lock\ILockingProvider;
 use OCP\Lock\LockedException;
 use Psr\Log\LoggerInterface;
@@ -43,6 +44,7 @@ class TaskPusher {
 		private ILockingProvider $locking,
 		private IJobList $jobs,
 		private LoggerInterface $logger,
+		private IDBConnection $db,
 	) {
 	}
 
@@ -73,65 +75,82 @@ class TaskPusher {
 		}
 
 		SyncGuard::enter($uid);
+		// The task's own save is still in its transaction; a savepoint keeps a failure here from
+		// taking the save down with it.
+		$this->db->beginTransaction();
 		try {
-			$habitica = $this->habitica->withoutWaiting();
-			$this->pairs->beginPass($uid, $habitica, $credentials);
-			$result = new SyncResult();
-			$calendarId = $list->getCalendarId();
-			$tz = $this->preferences->timezone($uid);
-			$difficulty = $this->preferences->difficultyMap($uid);
-			$listTasks = Subtasks::withOutlines($this->taskLists->tasks($calendarId, $tz, $difficulty));
-			$subtasks = new Subtasks($listTasks);
-			$data = $removed ? null : $this->taskLists->taskData($calendarId, $objectUri);
-			$task = $data !== null ? TaskMapper::fromVTodo($calendarId, $objectUri, $data, time(), $tz, $difficulty) : null;
-			$link = $this->links->findForTask($uid, $calendarId, $objectUri);
-			// Changes to a Recurring Task reach its Daily through the full sync.
-			if ($link?->isDaily() === true) {
-				return;
-			}
-
-			if ($link?->isChecklistItem() === true || ($link === null && $task?->isSubtask() === true)) {
-				$this->pushParent($habitica, $credentials, $uid, $link, $task, $listTasks, $subtasks, $result);
-				return;
-			}
-			if ($task !== null) {
-				$task = $task->withFields($task->fields->withOutline($subtasks->outline($task->uid)));
-			}
-
-			if ($link === null) {
-				$listTagId = $list->getListTagId();
-				if ($task === null || $listTagId === null || !$task->isOpen() || $task->isSubtask() || $task->fields->title === '') {
-					return;
-				}
-				// A To-Do may already exist for this task under its alias, if linking it failed before.
-				$existing = $habitica->getTodo($credentials, TaskMapper::alias($task->uid));
-				if ($existing !== null) {
-					$this->pairs->link($uid, $calendarId, $objectUri, $task->uid, Json::stringAt($existing, 'id') ?? '', $this->pairs->todoFields($uid, $existing));
-					return;
-				}
-				$new = $this->pairs->newTodo($uid, $task, $listTagId);
-				$created = $habitica->createTodo($credentials, $new['todo']);
-				$newLink = $this->pairs->link($uid, $calendarId, $objectUri, $task->uid, Json::stringAt($created, 'id') ?? '', $task->fields, $new['appReminder']);
-				$this->activity->record($uid, Activity::ADDED_TO_HABITICA, $task->fields->title);
-				$this->pairs->syncChecklist($habitica, $credentials, $newLink, $subtasks->children($task->uid), $created, $result);
-				return;
-			}
-
-			$todo = $habitica->getTodo($credentials, $link->getHabiticaId());
-			if ($task === null || $todo === null) {
-				if ($this->taskLists->exists($calendarId)) {
-					$this->pairs->delete($habitica, $credentials, $link, $task, $todo, $result);
-				}
-				return;
-			}
-			$this->pairs->merge($habitica, $credentials, $link, $task, $todo, $result, $subtasks, $this->links->findForParent($uid, $link->getHabiticaId()));
+			$this->pushChange($list, $uid, $credentials, $objectUri, $removed);
+			$this->db->commit();
 		} catch (\Exception $e) {
+			$this->db->rollBack();
 			$this->logger->info('Could not push a task change to Habitica right away; a full sync is queued', ['uid' => $uid, 'exception' => $e]);
 			$this->queueFullSync($uid);
 		} finally {
 			SyncGuard::leave($uid);
 			$this->locking->releaseLock($lockPath, ILockingProvider::LOCK_EXCLUSIVE);
 		}
+	}
+
+	/**
+	 * @throws \Exception
+	 */
+	private function pushChange(SyncedList $list, string $uid, Credentials $credentials, string $objectUri, bool $removed): void {
+		$habitica = $this->habitica->withoutWaiting();
+		$this->pairs->beginPass($uid, $habitica, $credentials);
+		$result = new SyncResult();
+		$calendarId = $list->getCalendarId();
+		$tz = $this->preferences->timezone($uid);
+		$difficulty = $this->preferences->difficultyMap($uid);
+		$listTasks = Subtasks::withOutlines($this->taskLists->tasks($calendarId, $tz, $difficulty));
+		$subtasks = new Subtasks($listTasks);
+		$data = $removed ? null : $this->taskLists->taskData($calendarId, $objectUri);
+		$task = $data !== null ? TaskMapper::fromVTodo($calendarId, $objectUri, $data, time(), $tz, $difficulty) : null;
+		$link = $this->links->findForTask($uid, $calendarId, $objectUri);
+		// Changes to a Recurring Task reach its Daily through the full sync.
+		if ($link?->isDaily() === true) {
+			return;
+		}
+
+		if ($link?->isChecklistItem() === true || ($link === null && $task?->isSubtask() === true)) {
+			$this->pushParent($habitica, $credentials, $uid, $link, $task, $listTasks, $subtasks, $result);
+			return;
+		}
+		if ($task !== null) {
+			$task = $task->withFields($task->fields->withOutline($subtasks->outline($task->uid)));
+		}
+
+		if ($link === null) {
+			$listTagId = $list->getListTagId();
+			if ($task === null || $listTagId === null || !$task->isOpen() || $task->isSubtask() || $task->fields->title === '') {
+				return;
+			}
+			// While Dailies sync, a Recurring Task gets a Daily from the full sync, never a To-Do.
+			if ($task->recurring && $this->preferences->dailies($uid)) {
+				$this->queueFullSync($uid);
+				return;
+			}
+			// A To-Do may already exist for this task under its alias, if linking it failed before.
+			$existing = $habitica->getTodo($credentials, TaskMapper::alias($task->uid));
+			if ($existing !== null) {
+				$this->pairs->link($uid, $calendarId, $objectUri, $task->uid, Json::stringAt($existing, 'id') ?? '', $this->pairs->todoFields($uid, $existing));
+				return;
+			}
+			$new = $this->pairs->newTodo($uid, $task, $listTagId);
+			$created = $habitica->createTodo($credentials, $new['todo']);
+			$newLink = $this->pairs->link($uid, $calendarId, $objectUri, $task->uid, Json::stringAt($created, 'id') ?? '', $task->fields, $new['appReminder']);
+			$this->activity->record($uid, Activity::ADDED_TO_HABITICA, $task->fields->title);
+			$this->pairs->syncChecklist($habitica, $credentials, $newLink, $subtasks->children($task->uid), $created, $result);
+			return;
+		}
+
+		$todo = $habitica->getTodo($credentials, $link->getHabiticaId());
+		if ($task === null || $todo === null) {
+			if ($this->taskLists->exists($calendarId)) {
+				$this->pairs->delete($habitica, $credentials, $link, $task, $todo, $result);
+			}
+			return;
+		}
+		$this->pairs->merge($habitica, $credentials, $link, $task, $todo, $result, $subtasks, $this->links->findForParent($uid, $link->getHabiticaId()));
 	}
 
 	/**

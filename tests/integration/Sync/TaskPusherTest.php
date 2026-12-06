@@ -97,6 +97,7 @@ class TaskPusherTest extends TestCase {
 			Server::get(ILockingProvider::class),
 			$this->jobs,
 			$this->createMock(LoggerInterface::class),
+			Server::get(IDBConnection::class),
 		);
 	}
 
@@ -154,6 +155,22 @@ class TaskPusherTest extends TestCase {
 		$this->assertSame('Buy milk', $todo['text']);
 		$this->assertSame(['list-tag'], $todo['tags']);
 		$this->assertCount(1, $this->links->findForUser(self::UID));
+	}
+
+	public function testANewRecurringTaskWaitsForItsDailyWhileDailiesSync(): void {
+		Server::get(IConfig::class)->setUserValue(self::UID, 'habitica', 'dailies', '1');
+		try {
+			$this->putTask('a', "SUMMARY:Meditate\r\nDTSTART;VALUE=DATE:20270115\r\nRRULE:FREQ=DAILY");
+			$this->jobs->method('has')->willReturn(false);
+			$this->jobs->expects($this->once())->method('add')->with(SyncUserJob::class, ['uid' => self::UID]);
+
+			$this->pusher->push($this->calendarId, 'a.ics', false);
+
+			$this->assertSame([], $this->habitica->todos);
+			$this->assertSame([], $this->links->findForUser(self::UID));
+		} finally {
+			Server::get(IConfig::class)->deleteUserValue(self::UID, 'habitica', 'dailies');
+		}
 	}
 
 	public function testEditingALinkedTaskUpdatesTheTodo(): void {
@@ -268,11 +285,56 @@ class TaskPusherTest extends TestCase {
 			Server::get(ILockingProvider::class),
 			$this->jobs,
 			$this->createMock(LoggerInterface::class),
+			Server::get(IDBConnection::class),
 		);
 		$this->putTask('a', 'SUMMARY:Buy milk');
 		$this->jobs->method('has')->willReturn(false);
 		$this->jobs->expects($this->once())->method('add')->with(SyncUserJob::class, ['uid' => self::UID]);
 
 		$pusher->push($this->calendarId, 'a.ics', false);
+	}
+
+	public function testAFailedPushNeverTakesTheTasksSaveWithIt(): void {
+		$db = Server::get(IDBConnection::class);
+		$failing = new class($db) extends FakeHabiticaClient {
+			public function __construct(
+				private IDBConnection $db,
+			) {
+				parent::__construct();
+			}
+
+			public function createTodo(Credentials $credentials, array $todo): array {
+				// A failed statement aborts the transaction it runs in.
+				try {
+					$this->db->executeQuery('SELECT * FROM habitica_no_such_table');
+				} catch (\Exception) {
+				}
+				throw new HabiticaException('Habitica rate limit reached', 429);
+			}
+		};
+		$pusher = new TaskPusher(
+			$this->syncedLists, $this->links, new TaskListStore(Server::get(ContainerInterface::class)),
+			$this->createConfiguredMock(CredentialStore::class, ['get' => new Credentials('id', 'token')]),
+			$failing,
+			new PairSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), new UserPreferences(Server::get(IConfig::class)), $this->syncedLists, new CreatedTags(Server::get(IConfig::class)), $this->createMock(ActivityLog::class), new ChecklistSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), $this->createMock(ITimeFactory::class), Server::get(ISecureRandom::class)), $this->createMock(ITimeFactory::class), Server::get(CharacterService::class)),
+			new UserPreferences(Server::get(IConfig::class)),
+			$this->createMock(ActivityLog::class),
+			Server::get(ILockingProvider::class),
+			$this->jobs,
+			$this->createMock(LoggerInterface::class),
+			$db,
+		);
+		$this->putTask('a', 'SUMMARY:Buy milk');
+		$this->jobs->method('has')->willReturn(false);
+		$this->jobs->expects($this->once())->method('add')->with(SyncUserJob::class, ['uid' => self::UID]);
+
+		$db->beginTransaction();
+		try {
+			$pusher->push($this->calendarId, 'a.ics', false);
+			// The save around the push carries on.
+			$this->assertSame(1, (int)$db->executeQuery('SELECT 1')->fetchOne());
+		} finally {
+			$db->rollBack();
+		}
 	}
 }

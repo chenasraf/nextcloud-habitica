@@ -38,10 +38,12 @@ class ChecklistSync {
 	 * @param Link $parent The Link of the task and To-Do the items belong to
 	 * @param list<NextcloudTask> $subtasks The task's first-level Subtasks
 	 * @param list<Link> $itemLinks The Links of the To-Do's Checklist Items
-	 * @param array<array-key, mixed> $todo
+	 * @param array<array-key, mixed> $todo The To-Do or Daily
+	 * @param bool $completion Whether ticks sync; a Daily done for the day keeps that day's ticks
+	 *                         while its task already shows the next occurrence
 	 * @throws HabiticaException
 	 */
-	public function sync(HabiticaClient $habitica, Credentials $credentials, Link $parent, array $subtasks, array $itemLinks, array $todo, SyncResult $result): void {
+	public function sync(HabiticaClient $habitica, Credentials $credentials, Link $parent, array $subtasks, array $itemLinks, array $todo, SyncResult $result, bool $completion = true): void {
 		$todoId = $parent->getHabiticaId();
 		$todoModified = TaskMapper::todoModified($todo);
 		$items = self::items($todo);
@@ -55,7 +57,7 @@ class ChecklistSync {
 			$item = $items[$link->getHabiticaId()] ?? null;
 			unset($byUri[$link->getObjectUri()], $items[$link->getHabiticaId()]);
 			if ($subtask !== null && $link->getCalendarId() === $subtask->calendarId && $item !== null) {
-				$this->merge($habitica, $credentials, $todoId, $link, $subtask, $item, $todoModified, $result);
+				$this->merge($habitica, $credentials, $todoId, $link, $subtask, $item, $todoModified, $result, $completion);
 			} else {
 				$this->delete($habitica, $credentials, $todoId, $link, $subtask, $item, $result);
 			}
@@ -88,7 +90,7 @@ class ChecklistSync {
 			if ($itemId === null) {
 				throw new HabiticaException('Habitica did not return the new Checklist Item', 0);
 			}
-			if ($subtask->fields->completed) {
+			if ($subtask->fields->completed && $completion) {
 				$habitica->toggleChecklistItem($credentials, $todoId, $itemId);
 			}
 			$this->link($parent, $subtask, $itemId, self::fields($subtask->fields));
@@ -110,8 +112,8 @@ class ChecklistSync {
 	/**
 	 * @throws HabiticaException
 	 */
-	private function merge(HabiticaClient $habitica, Credentials $credentials, string $todoId, Link $link, NextcloudTask $subtask, TaskFields $item, int $todoModified, SyncResult $result): void {
-		$plan = MergePlanner::plan($link->baselineHashes(), self::fields($subtask->fields), $subtask->lastModified, $item, $todoModified);
+	private function merge(HabiticaClient $habitica, Credentials $credentials, string $todoId, Link $link, NextcloudTask $subtask, TaskFields $item, int $todoModified, SyncResult $result, bool $completion): void {
+		$plan = MergePlanner::plan($link->baselineHashes(), self::fields($subtask->fields), $subtask->lastModified, $item, $todoModified, $completion ? self::FIELDS : [TaskFields::TITLE]);
 
 		if ($plan->nextcloud !== []) {
 			$data = $this->taskLists->taskData($subtask->calendarId, $subtask->objectUri);
@@ -133,6 +135,9 @@ class ChecklistSync {
 		}
 
 		$hashes = self::baseline($plan->merged);
+		if (!$completion) {
+			$hashes[TaskFields::COMPLETED] = $link->baselineHashes()[TaskFields::COMPLETED] ?? $hashes[TaskFields::COMPLETED];
+		}
 		if ($hashes !== $link->baselineHashes()) {
 			$link->setBaselineHashes($hashes);
 			$link->setSyncedAt($this->timeFactory->getTime());

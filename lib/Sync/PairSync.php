@@ -142,7 +142,7 @@ class PairSync {
 	 * @return array<string, mixed>
 	 */
 	public function newDaily(string $uid, NextcloudTask $task, string $listTagId): array {
-		$daily = TaskMapper::newTodo($task->withFields($task->fields->withOutline('')), $listTagId, $this->preferences->timezone($uid), null, $this->tagBooks[$uid] ?? null);
+		$daily = TaskMapper::newTodo($task, $listTagId, $this->preferences->timezone($uid), null, $this->tagBooks[$uid] ?? null);
 		unset($daily['type'], $daily['date'], $daily['reminders']);
 		return $daily;
 	}

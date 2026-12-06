@@ -146,7 +146,7 @@ class SyncRunnerTest extends TestCase {
 			new UserPreferences(Server::get(IConfig::class)),
 			$this->activityLog($time),
 			$this->createMock(LoggerInterface::class),
-			new DailySync($pairs, $this->links, new TaskListStore(Server::get(ContainerInterface::class)), new UserPreferences(Server::get(IConfig::class)), $this->activityLog($time), $time, Server::get(ISecureRandom::class), $this->createMock(LoggerInterface::class)),
+			new DailySync($pairs, new ChecklistSync($this->links, new TaskListStore(Server::get(ContainerInterface::class)), $time, Server::get(ISecureRandom::class)), $this->links, new TaskListStore(Server::get(ContainerInterface::class)), new UserPreferences(Server::get(IConfig::class)), $this->activityLog($time), $time, Server::get(ISecureRandom::class), $this->createMock(LoggerInterface::class)),
 		);
 	}
 
@@ -1638,5 +1638,104 @@ class SyncRunnerTest extends TestCase {
 		$this->assertNotNull($schedule);
 		$this->assertTrue($schedule->isDueOn('2027-01-16'));
 		$this->assertSame(['series_ended: Stretch', 'approximated: Stretch'], $this->activity());
+	}
+
+	/**
+	 * @return list<string> The Daily's checklist, each item marked done or not
+	 */
+	private function dailyChecklist(string $dailyId): array {
+		return array_map(fn (array $item): string => ($item['completed'] ? '[x] ' : '[ ] ') . $item['text'], $this->habitica->dailies[$dailyId]['checklist'] ?? []);
+	}
+
+	/**
+	 * Stretch, linked as in {@see linkedEveryDayDaily()}, with a "Warm up" Subtask on its checklist.
+	 */
+	private function dailyWithSubtask(): void {
+		$this->linkedEveryDayDaily();
+		$this->addTask($this->calendarId, 'warm', "SUMMARY:Warm up\r\nRELATED-TO:mine");
+		$this->runner()->run(self::UID);
+		$this->assertSame(['[ ] Warm up'], $this->dailyChecklist('d1'));
+	}
+
+	private function itemOf(string $dailyId, string $text): string {
+		foreach ($this->habitica->dailies[$dailyId]['checklist'] ?? [] as $item) {
+			if ($item['text'] === $text) {
+				return $item['id'];
+			}
+		}
+		$this->fail("No item $text");
+	}
+
+	public function testDailyChecklistsTickBothWays(): void {
+		$this->dailyWithSubtask();
+
+		$this->editTask($this->calendarId, 'warm', "SUMMARY:Warm up\r\nRELATED-TO:mine\r\nSTATUS:COMPLETED");
+		$this->runner()->run(self::UID);
+		$this->assertSame(['[x] Warm up'], $this->dailyChecklist('d1'));
+
+		$this->habitica->toggleChecklistItem(new Credentials('habitica-id', 'secret'), 'd1', $this->itemOf('d1', 'Warm up'));
+		$this->habitica->dailies['d1']['updatedAt'] = '2099-01-01T00:00:00.000Z';
+		$this->runner()->run(self::UID);
+		$this->assertTrue($this->task('warm')->isOpen());
+	}
+
+	public function testANewDailyTakesItsTasksSubtasks(): void {
+		$this->turnOnDailies();
+		$this->addTask($this->calendarId, 'mine', "SUMMARY:Physio\r\nDTSTART;VALUE=DATE:20270118\r\nDUE;VALUE=DATE:20270118\r\nRRULE:FREQ=WEEKLY");
+		$this->addTask($this->calendarId, 'sq', "SUMMARY:Squats\r\nRELATED-TO:mine");
+
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(['[ ] Squats'], $this->dailyChecklist((string)$this->createdDaily()['id']));
+	}
+
+	public function testTicksStartFreshWhenTheTaskMovesOn(): void {
+		$this->dailyWithSubtask();
+		$this->editTask($this->calendarId, 'warm', "SUMMARY:Warm up\r\nRELATED-TO:mine\r\nSTATUS:COMPLETED");
+		$this->runner()->run(self::UID);
+		$this->habitica->checklistCalls = [];
+		$this->habitica->dailies['d1']['completed'] = true;
+
+		$this->runner()->run(self::UID);
+		$this->runner()->run(self::UID);
+
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270116\r\n", $this->mineObject());
+		$this->assertTrue($this->task('warm')->isOpen());
+		// Habitica keeps today's ticks until its reset.
+		$this->assertSame(['[x] Warm up'], $this->dailyChecklist('d1'));
+		$this->assertSame([], $this->habitica->checklistCalls);
+
+		// Habitica's reset clears the checklist, which nothing needs to echo.
+		$this->habitica->daySettings['lastCron'] = 1_799_992_800 + 86400;
+		$this->habitica->dailies['d1']['completed'] = false;
+		$this->habitica->dailies['d1']['checklist'][0]['completed'] = false;
+		$result = $this->runner(null, self::NOW + 86400)->run(self::UID);
+
+		$this->assertSame([], $this->habitica->checklistCalls);
+		$this->assertSame(0, $result->updatedInNextcloud);
+		$this->assertTrue($this->task('warm')->isOpen());
+	}
+
+	public function testTickingTheTaskInNextcloudStartsItsSubtasksFresh(): void {
+		$this->dailyWithSubtask();
+		$this->editTask($this->calendarId, 'warm', "SUMMARY:Warm up\r\nRELATED-TO:mine\r\nSTATUS:COMPLETED");
+		$this->runner()->run(self::UID);
+		$this->editTask($this->calendarId, 'mine', "SUMMARY:Stretch\r\nDTSTART;VALUE=DATE:20270116\r\nDUE;VALUE=DATE:20270116\r\nRRULE:FREQ=DAILY");
+
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(['up:d1'], $this->habitica->scores);
+		$this->assertTrue($this->task('warm')->isOpen());
+	}
+
+	public function testDeeperSubtasksOfADailyGoInItsNotes(): void {
+		$this->linkedEveryDayDaily();
+		$this->addTask($this->calendarId, 'warm', "SUMMARY:Warm up\r\nRELATED-TO:mine");
+		$this->addTask($this->calendarId, 'neck', "SUMMARY:Neck\r\nRELATED-TO:warm");
+
+		$this->runner()->run(self::UID);
+
+		$this->assertSame(['[ ] Warm up'], $this->dailyChecklist('d1'));
+		$this->assertSame("---\n- [ ] Warm up\n  - [ ] Neck", $this->habitica->dailies['d1']['notes']);
 	}
 }

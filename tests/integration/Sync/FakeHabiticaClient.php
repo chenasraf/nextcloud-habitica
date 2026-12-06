@@ -165,8 +165,9 @@ class FakeHabiticaClient extends HabiticaClient {
 
 	public function addChecklistItem(Credentials $credentials, string $todoId, string $text): array {
 		$this->checklistCalls[] = 'add:' . $text;
-		$this->todos[$todoId]['checklist'][] = ['id' => 'item-' . $this->nextId++, 'text' => $text, 'completed' => false];
-		return $this->todos[$todoId];
+		$task = &$this->task($todoId);
+		$task['checklist'][] = ['id' => 'item-' . $this->nextId++, 'text' => $text, 'completed' => false];
+		return $task;
 	}
 
 	public function renameChecklistItem(Credentials $credentials, string $todoId, string $itemId, string $text): void {
@@ -181,16 +182,37 @@ class FakeHabiticaClient extends HabiticaClient {
 
 	public function deleteChecklistItem(Credentials $credentials, string $todoId, string $itemId): void {
 		$this->checklistCalls[] = 'delete:' . $itemId;
-		$this->todos[$todoId]['checklist'] = array_values(array_filter($this->todos[$todoId]['checklist'] ?? [], fn (array $item) => $item['id'] !== $itemId));
+		if (!isset($this->dailies[$todoId]) && !isset($this->todos[$todoId])) {
+			return;
+		}
+		$task = &$this->task($todoId);
+		$task['checklist'] = array_values(array_filter($task['checklist'] ?? [], fn (array $item) => $item['id'] !== $itemId));
+	}
+
+	/**
+	 * The To-Do or Daily a checklist belongs to.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private function &task(string $id): array {
+		if (isset($this->dailies[$id])) {
+			return $this->dailies[$id];
+		}
+		$this->todos[$id] ??= [];
+		return $this->todos[$id];
 	}
 
 	/**
 	 * @param \Closure(array): array $change
 	 */
 	private function editItem(string $todoId, string $itemId, \Closure $change): void {
-		foreach ($this->todos[$todoId]['checklist'] ?? [] as $i => $item) {
+		if (!isset($this->dailies[$todoId]) && !isset($this->todos[$todoId])) {
+			return;
+		}
+		$task = &$this->task($todoId);
+		foreach ($task['checklist'] ?? [] as $i => $item) {
 			if ($item['id'] === $itemId) {
-				$this->todos[$todoId]['checklist'][$i] = $change($item);
+				$task['checklist'][$i] = $change($item);
 			}
 		}
 	}

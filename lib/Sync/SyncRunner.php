@@ -224,7 +224,7 @@ class SyncRunner {
 		$dailies = $this->preferences->dailies($uid);
 		if ($dailies) {
 			try {
-				$this->dailies->pass($uid, $this->habitica, $credentials, $state, $tasks, $result);
+				$this->dailies->pass($uid, $this->habitica, $credentials, $state, $tasks, $subtasks, $result);
 			} catch (InvalidCredentialsException $e) {
 				throw $e;
 			} catch (\Exception $e) {

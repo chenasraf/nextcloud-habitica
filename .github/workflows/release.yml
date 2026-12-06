@@ -94,10 +94,18 @@ jobs:
       - name: Upload to Release
         if: ${{ needs.release.outputs.release_created }}
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The token release-please created the release with; the workflow's own token has been
+          # unable to find a release it just made.
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          TAG: ${{ needs.release.outputs.tag_name }}
         run: |
-          mv habitica.tar.gz "habitica-${{ needs.release.outputs.tag_name }}.tar.gz"
-          gh release upload ${{ needs.release.outputs.tag_name }} habitica-${{ needs.release.outputs.tag_name }}.tar.gz
+          mv habitica.tar.gz "habitica-$TAG.tar.gz"
+          for attempt in 1 2 3 4 5; do
+            gh release upload "$TAG" "habitica-$TAG.tar.gz" --clobber -R "$GITHUB_REPOSITORY" && exit 0
+            echo "Release $TAG not found yet (attempt $attempt), retrying"
+            sleep 15
+          done
+          exit 1
 
   release-nextcloud:
     name: Release to Nextcloud Apps

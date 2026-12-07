@@ -8,6 +8,12 @@ updates:
       time: "03:00"
       timezone: Europe/Paris
     open-pull-requests-limit: 10
+    # The server provides these at runtime; they stay on the major it bundles.
+    ignore:
+      - dependency-name: doctrine/dbal
+        update-types: ["version-update:semver-major"]
+      - dependency-name: sabre/vobject
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: composer
     directory: "/vendor-bin/cs-fixer"
     schedule:

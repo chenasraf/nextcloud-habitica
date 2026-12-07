@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1](https://github.com/chenasraf/nextcloud-habitica/compare/v1.1.0...v1.1.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **openapi:** regenerate spec when appinfo/info.xml changes ([74a2d5e](https://github.com/chenasraf/nextcloud-habitica/commit/74a2d5e03ed2ea5cb32801635243115c36507981))
+
 ## [1.1.0](https://github.com/chenasraf/nextcloud-habitica/compare/v1.0.0...v1.1.0) (2026-12-06)
 
 

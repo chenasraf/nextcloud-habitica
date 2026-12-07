@@ -42,7 +42,7 @@ Habitica Sync is an independent project, not affiliated with or endorsed by Habi
 
 Changes made in Nextcloud reach Habitica right away. Changes made in Habitica arrive within seconds when Habitica can reach your server over the internet, and within about 20 minutes otherwise. Background jobs should run through system cron.
 ]]></description>
-	<version>1.1.0</version>
+	<version>1.1.1</version>
 	<licence>agpl</licence>
 	<author mail="contact@casraf.dev" homepage="https://casraf.dev">Chen Asraf</author>
 	<namespace>Habitica</namespace>

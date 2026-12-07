@@ -49,7 +49,7 @@ Changes made in Nextcloud reach Habitica right away. Changes made in Habitica ar
 	<documentation>
 		<user>https://github.com/chenasraf/nextcloud-habitica/blob/master/README.md</user>
 		<admin>https://github.com/chenasraf/nextcloud-habitica#installation</admin>
-		<developer>https://github.com/chenasraf/nextcloud-habitica#development</developer>
+		<developer>https://github.com/chenasraf/nextcloud-habitica/blob/master/DEVELOPMENT.md</developer>
 	</documentation>
 	<category>organization</category>
 	<category>tools</category>

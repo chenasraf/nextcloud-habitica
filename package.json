@@ -13,7 +13,7 @@
     "build": "vite build",
     "typecheck": "vue-tsc -p tsconfig.app.json --noEmit",
     "lint": "eslint src",
-    "format": "eslint --fix src && prettier --write {vite.config.ts,src/,README.md}",
+    "format": "eslint --fix src && prettier --write {vite.config.ts,src/,README.md,DEVELOPMENT.md}",
     "prepare": "lefthook install",
     "gen": "simple-scaffold -c . -k",
     "test": "vitest",

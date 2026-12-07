@@ -76,7 +76,7 @@ fix are re-staged automatically.
 | `*.php`                                                                  | `make php-cs-fixer`, then `make lint-ocp`, `make test` and `make psalm` |
 | `psalm.xml`, `tests/stubs/*`                                             | `make psalm`                                                            |
 | `*Controller.php`, `lib/Capabilities.php`, `lib/ResponseDefinitions.php` | `make openapi`, staging the regenerated `openapi.json`                  |
-| `appinfo/info.xml`                                                       | `make lint-appinfo` and `make lint-ocp`                                 |
+| `appinfo/info.xml`                                                       | `make lint-appinfo`, `make lint-ocp` and `make openapi`                 |
 | `composer.lock`                                                          | `make lint-ocp`                                                         |
 
 ## GitHub workflows

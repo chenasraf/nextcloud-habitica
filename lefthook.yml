@@ -36,6 +36,8 @@ pre-commit:
         - "*Controller.php"
         - "lib/Capabilities.php"
         - "lib/ResponseDefinitions.php"
+        # The spec copies the app's summary from here.
+        - "appinfo/info.xml"
       run: make openapi && git add openapi.json
     lint-appinfo:
       glob: "appinfo/info.xml"

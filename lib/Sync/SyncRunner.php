@@ -337,7 +337,7 @@ class SyncRunner {
 				throw $e;
 			} catch (\Exception $e) {
 				$this->logger->warning('Could not sync a task with its To-Do', ['uid' => $uid, 'exception' => $e]);
-				$result->fail(($task?->fields->title ?? Json::stringAt($todo ?? [], 'text') ?? '') . ': ' . $e->getMessage());
+				$result->fail(($task->fields->title ?? Json::stringAt($todo ?? [], 'text') ?? '') . ': ' . $e->getMessage());
 			}
 		}
 	}
@@ -491,7 +491,7 @@ class SyncRunner {
 			throw $e;
 		} catch (\Exception $e) {
 			$this->logger->warning('Could not sync a checklist', ['uid' => $uid, 'exception' => $e]);
-			$result->fail(($task?->fields->title ?? Json::stringAt($todo, 'text') ?? '') . ': ' . $e->getMessage());
+			$result->fail(($task->fields->title ?? Json::stringAt($todo, 'text') ?? '') . ': ' . $e->getMessage());
 		}
 	}
 

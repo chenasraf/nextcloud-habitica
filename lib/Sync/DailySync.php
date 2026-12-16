@@ -92,7 +92,7 @@ class DailySync {
 				continue;
 			}
 			try {
-				$forward = $this->completion($uid, $habitica, $credentials, $link, $task, $daily, $today, $tickDay, $tz, $now, $result);
+				$forward = $this->completion($uid, $habitica, $credentials, $link, $task, $daily, $today, $tickDay, $offset, $settings['dayStart'], $tz, $now, $result);
 				$this->merge($uid, $habitica, $credentials, $link, $task, $daily, $offset, $today, $tz, $now, $result);
 				$list = $subtasks[$task->calendarId] ?? null;
 				if ($forward) {
@@ -637,15 +637,15 @@ class DailySync {
 	 * Daily, at most once per Habitica Day; ticked for a Habitica Day that hasn't begun, it is held
 	 * until that day begins. A Daily ticked in Habitica moves its task to the next occurrence;
 	 * un-ticking it on the same Habitica Day moves it back, unless the task has moved since. An
-	 * occurrence Habitica's reset passed without a tick is missed, and moves on unless the user
-	 * keeps missed occurrences open.
+	 * occurrence Habitica's reset passed without a tick is missed when Habitica counted it so, and
+	 * moves on unless the user keeps missed occurrences open.
 	 *
 	 * @param array<array-key, mixed> $daily
 	 * @return bool Whether the task moved on to a later occurrence
 	 * @throws HabiticaException
 	 * @throws \RuntimeException The task could not be read back for updating
 	 */
-	private function completion(string $uid, HabiticaClient $habitica, Credentials $credentials, Link $link, NextcloudTask $task, array $daily, string $today, string $tickDay, \DateTimeZone $tz, \DateTimeImmutable $now, SyncResult $result): bool {
+	private function completion(string $uid, HabiticaClient $habitica, Credentials $credentials, Link $link, NextcloudTask $task, array $daily, string $today, string $tickDay, int $offset, int $dayStart, \DateTimeZone $tz, \DateTimeImmutable $now, SyncResult $result): bool {
 		$state = $link->dailyState();
 		$stored = $link->getCompletion();
 		$forward = false;
@@ -701,17 +701,20 @@ class DailySync {
 			}
 			$state = ['day' => null, 'from' => null, 'to' => null] + $state;
 		} elseif (!$completed && !$reading['done'] && $reading['current'] !== null && $reading['current'] < $tickDay && $reading['current'] !== $state['missed'] && !Occurrences::ended($ics, $tz)) {
-			// Habitica's reset has passed the occurrence without a tick: it counted the Daily as missed.
+			// Habitica's reset has passed the occurrence without a tick. Whether that counted as a miss
+			// is Habitica's call, and only its history tells: it may not have been due that day.
 			$state['missed'] = $reading['current'];
-			$moved = $this->preferences->moveMissed($uid) ? Occurrences::moveForward($ics, HabiticaDay::previous($tickDay), $tz, $now) : null;
-			if ($moved !== null) {
-				$forward = true;
-				$this->taskLists->updateTask($task->calendarId, $task->objectUri, $moved['ics']);
-				$result->updatedInNextcloud++;
-				$reading = Occurrences::read($moved['ics'], $tz);
-			}
-			if ($this->preferences->noteMissed($uid)) {
-				$this->activity->record($uid, Activity::MISSED, $task->fields->title);
+			if (DailyHistory::missedAfter($daily, $reading['current'], $offset, $dayStart)) {
+				$moved = $this->preferences->moveMissed($uid) ? Occurrences::moveForward($ics, HabiticaDay::previous($tickDay), $tz, $now) : null;
+				if ($moved !== null) {
+					$forward = true;
+					$this->taskLists->updateTask($task->calendarId, $task->objectUri, $moved['ics']);
+					$result->updatedInNextcloud++;
+					$reading = Occurrences::read($moved['ics'], $tz);
+				}
+				if ($this->preferences->noteMissed($uid)) {
+					$this->activity->record($uid, Activity::MISSED, $task->fields->title);
+				}
 			}
 		}
 

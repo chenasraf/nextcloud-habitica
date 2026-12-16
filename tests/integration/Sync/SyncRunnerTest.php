@@ -1299,8 +1299,20 @@ class SyncRunnerTest extends TestCase {
 	 * The task due today goes unticked, and the next morning Habitica's reset counts it as missed.
 	 */
 	private function missedYesterday(): void {
+		$this->resetPassedYesterday(-1.5);
+	}
+
+	/**
+	 * The task due today goes unticked, and the next morning Habitica's reset leaves the Daily's
+	 * value at $value from 0.
+	 */
+	private function resetPassedYesterday(float $value): void {
 		$this->linkedEveryDayDaily();
 		$this->habitica->daySettings['lastCron'] = 1_799_992_800 + 86400;
+		$this->habitica->dailies['d1']['history'] = [
+			['date' => 1_799_992_800 * 1000, 'value' => 0, 'isDue' => true, 'completed' => true],
+			['date' => (1_799_992_800 + 86400) * 1000, 'value' => $value, 'isDue' => true, 'completed' => false],
+		];
 		$this->runner(null, self::NOW + 86400)->run(self::UID);
 	}
 
@@ -1349,6 +1361,14 @@ class SyncRunnerTest extends TestCase {
 		$this->runner(null, self::NOW + 86400)->run(self::UID);
 
 		$this->assertSame(['up:d1'], $this->habitica->scores);
+	}
+
+	public function testAnOccurrenceHabiticaDidNotCountIsNotMissed(): void {
+		// Asleep in the Inn, or the reset found the Daily not due: its value stays put.
+		$this->resetPassedYesterday(0);
+
+		$this->assertStringContainsString("DUE;VALUE=DATE:20270115\r\n", $this->mineObject());
+		$this->assertSame([], $this->activity());
 	}
 
 	public function testAnOccurrenceNotYetPastTheResetIsNotMissed(): void {

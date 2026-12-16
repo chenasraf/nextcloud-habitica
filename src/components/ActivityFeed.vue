@@ -7,6 +7,7 @@
 
     <ul v-else class="items">
       <li v-for="item in items" :key="item.id" :class="['item', `item--${item.type}`]">
+        <component :is="icon(item)" class="icon" :size="20" />
         <span class="text">{{ describe(item) }}</span>
         <span v-if="rewards(item)" class="rewards">{{ rewards(item) }}</span>
         <NcDateTime class="muted when" :timestamp="item.at * 1000" />
@@ -24,7 +25,20 @@
 </template>
 
 <script lang="ts">
-import { defineComponent } from 'vue'
+import { type Component, defineComponent } from 'vue'
+import AlertCircleIcon from '@icons/AlertCircle.vue'
+import CalendarAlertIcon from '@icons/CalendarAlert.vue'
+import CalendarEndIcon from '@icons/CalendarEnd.vue'
+import CalendarRemoveIcon from '@icons/CalendarRemove.vue'
+import CheckCircleIcon from '@icons/CheckCircle.vue'
+import CloudDownloadIcon from '@icons/CloudDownload.vue'
+import CloudRemoveIcon from '@icons/CloudRemove.vue'
+import CloudUploadIcon from '@icons/CloudUpload.vue'
+import DeleteIcon from '@icons/Delete.vue'
+import FolderMoveIcon from '@icons/FolderMove.vue'
+import InformationIcon from '@icons/Information.vue'
+import RepeatIcon from '@icons/Repeat.vue'
+import RepeatOffIcon from '@icons/RepeatOff.vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcDateTime from '@nextcloud/vue/components/NcDateTime'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
@@ -45,6 +59,22 @@ export interface ActivityItem {
 }
 
 const PAGE = 20
+
+const ICONS: Record<string, Component> = {
+  completed: CheckCircleIcon,
+  completed_from_habitica: CheckCircleIcon,
+  added_to_habitica: CloudUploadIcon,
+  added_from_habitica: CloudDownloadIcon,
+  removed_from_habitica: CloudRemoveIcon,
+  trashed: DeleteIcon,
+  moved: FolderMoveIcon,
+  failed: AlertCircleIcon,
+  approximated: CalendarAlertIcon,
+  became_daily: RepeatIcon,
+  became_todo: RepeatOffIcon,
+  series_ended: CalendarEndIcon,
+  missed: CalendarRemoveIcon,
+}
 
 export default defineComponent({
   name: 'ActivityFeed',
@@ -89,6 +119,9 @@ export default defineComponent({
       } finally {
         this.loading = false
       }
+    },
+    icon(item: ActivityItem): Component {
+      return ICONS[item.type] ?? InformationIcon
     },
     describe(item: ActivityItem): string {
       const vars = { title: item.title }
@@ -192,7 +225,28 @@ export default defineComponent({
   border-bottom: 1px solid var(--color-border);
 }
 
-.item--failed .text {
+.text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.icon {
+  align-self: center;
+  color: var(--color-text-maxcontrast);
+}
+
+.item--completed .icon,
+.item--completed_from_habitica .icon {
+  color: var(--color-success-text);
+}
+
+.item--missed .icon {
+  color: var(--color-warning-text);
+}
+
+.item--failed .text,
+.item--failed .icon {
   color: var(--color-error-text);
 }
 

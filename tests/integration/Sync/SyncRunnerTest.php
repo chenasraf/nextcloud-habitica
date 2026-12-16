@@ -435,6 +435,7 @@ class SyncRunnerTest extends TestCase {
 		$this->assertSame(1, $result->updatedInNextcloud);
 		$this->assertTrue($this->task('a')->completed);
 		$this->assertSame([], $this->habitica->scores, 'completing on the Habitica side is not scored again');
+		$this->assertSame(['added_to_habitica: Buy milk', 'completed_from_habitica: Buy milk'], $this->activity());
 	}
 
 	public function testEditsOnBothSidesToDifferentFieldsBothSurvive(): void {
@@ -1075,7 +1076,7 @@ class SyncRunnerTest extends TestCase {
 		$this->assertStringContainsString("DTSTART;VALUE=DATE:20270116\r\n", $ics);
 		$this->assertStringContainsString("STATUS:NEEDS-ACTION\r\n", $ics);
 		$this->assertTrue($this->task('mine')->isOpen());
-		$this->assertSame(['completed: Stretch'], $this->activity());
+		$this->assertSame(['completed_from_habitica: Stretch'], $this->activity());
 		$this->assertSame([], $this->habitica->todos);
 	}
 
@@ -1088,7 +1089,7 @@ class SyncRunnerTest extends TestCase {
 
 		$this->assertSame(0, $result->updatedInNextcloud);
 		$this->assertStringContainsString("DUE;VALUE=DATE:20270116\r\n", $this->mineObject());
-		$this->assertSame(['completed: Stretch'], $this->activity());
+		$this->assertSame(['completed_from_habitica: Stretch'], $this->activity());
 	}
 
 	public function testUntickingTheSameDayMovesTheTaskBack(): void {
@@ -1635,7 +1636,7 @@ class SyncRunnerTest extends TestCase {
 		$this->assertSame('weekly', $this->habitica->dailies[$id]['frequency']);
 		$this->assertSame([], $this->habitica->deletedDailies);
 		$this->assertCount(1, $this->links->findForUser(self::UID));
-		$this->assertSame(['added_to_habitica: Physio', 'approximated: Physio', 'completed: Physio', 'series_ended: Physio'], $this->activity());
+		$this->assertSame(['added_to_habitica: Physio', 'approximated: Physio', 'completed_from_habitica: Physio', 'series_ended: Physio'], $this->activity());
 		$this->assertSame([], $this->habitica->scores);
 	}
 

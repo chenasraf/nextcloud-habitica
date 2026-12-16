@@ -688,7 +688,7 @@ class DailySync {
 				$forward = $moved !== null;
 				$this->taskLists->updateTask($task->calendarId, $task->objectUri, $written);
 				$result->updatedInNextcloud++;
-				$this->activity->record($uid, Activity::COMPLETED, $task->fields->title);
+				$this->activity->record($uid, Activity::COMPLETED_FROM_HABITICA, $task->fields->title);
 				$reading = Occurrences::read($written, $tz);
 			}
 			$state = ['day' => $tickDay, 'from' => $moved['from'] ?? null, 'to' => $moved['to'] ?? null] + $state;

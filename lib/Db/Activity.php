@@ -29,6 +29,7 @@ use OCP\AppFramework\Db\Entity;
  */
 class Activity extends Entity {
 	public const COMPLETED = 'completed';
+	public const COMPLETED_FROM_HABITICA = 'completed_from_habitica';
 	public const ADDED_TO_HABITICA = 'added_to_habitica';
 	public const ADDED_FROM_HABITICA = 'added_from_habitica';
 	public const REMOVED_FROM_HABITICA = 'removed_from_habitica';

@@ -35,8 +35,22 @@ describe('ActivityFeed', () => {
     const wrapper = mount(ActivityFeed)
     await flushPromises()
 
-    expect(wrapper.text()).toContain('Completed "Buy milk"')
+    expect(wrapper.text()).toContain('Completed "Buy milk" from Nextcloud')
     expect(wrapper.text()).toContain('+12.5 XP, +3.2 gold')
+  })
+
+  it('says which side a completion came from', async () => {
+    ocs.get.mockResolvedValue({
+      data: {
+        items: [item(), item({ id: 2, type: 'completed_from_habitica', title: 'Stretch' })],
+        more: false,
+      },
+    })
+    const wrapper = mount(ActivityFeed)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Completed "Buy milk" from Nextcloud')
+    expect(wrapper.text()).toContain('Completed "Stretch" from Habitica')
   })
 
   it('shows a missed Daily without rewards', async () => {
@@ -104,7 +118,7 @@ describe('ActivityFeed', () => {
     const wrapper = mount(ActivityFeed)
     await flushPromises()
 
-    expect(wrapper.text()).toContain('Completed "Tom & Jerry"')
+    expect(wrapper.text()).toContain('Completed "Tom & Jerry" from Nextcloud')
     expect(wrapper.text()).toContain('Could not sync: Task B: violates "habitica_links_object"')
     expect(wrapper.html()).not.toContain('&amp;quot;')
   })

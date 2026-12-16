@@ -196,6 +196,9 @@ class PairSync {
 		);
 
 		$task = $this->applyToNextcloud($task, $plan, $tz, $this->preferences->difficultyMap($uid), $result);
+		if ($plan->merged->completed && in_array(TaskFields::COMPLETED, $plan->nextcloud, true)) {
+			$this->activity->record($uid, Activity::COMPLETED_FROM_HABITICA, $plan->merged->title);
+		}
 		$appReminder = $this->appReminder($uid, $task, $plan->merged);
 		$this->applyToHabitica($habitica, $credentials, $link, $todo, $plan, $tz, $appReminder, $result);
 

@@ -94,7 +94,9 @@ export default defineComponent({
       const vars = { title: item.title }
       switch (item.type) {
         case 'completed':
-          return t('habitica', 'Completed "{title}"', vars, undefined, PLAIN)
+          return t('habitica', 'Completed "{title}" from Nextcloud', vars, undefined, PLAIN)
+        case 'completed_from_habitica':
+          return t('habitica', 'Completed "{title}" from Habitica', vars, undefined, PLAIN)
         case 'added_to_habitica':
           return t('habitica', 'Added "{title}" to Habitica', vars, undefined, PLAIN)
         case 'added_from_habitica':

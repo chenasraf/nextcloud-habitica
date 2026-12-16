@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.2.0](https://github.com/chenasraf/nextcloud-habitica/compare/v1.1.0...v1.2.0) (2026-12-16)
+
+
+### Features
+
+* **activity:** say whether a completion came from Nextcloud or Habitica ([0c687d9](https://github.com/chenasraf/nextcloud-habitica/commit/0c687d986dd283501a67c809089f2608d379a11a))
+* **activity:** show an icon for each kind of activity ([a1159fe](https://github.com/chenasraf/nextcloud-habitica/commit/a1159fec662ba18386cad6e3f0ccd5b34752a190))
+
+
+### Bug Fixes
+
+* **dailies:** only treat an occurrence as missed when Habitica counted it ([f3aa715](https://github.com/chenasraf/nextcloud-habitica/commit/f3aa7151ee2019d125e069c7ff3d0ac1a9aac00a))
+* **openapi:** regenerate spec when appinfo/info.xml changes ([74a2d5e](https://github.com/chenasraf/nextcloud-habitica/commit/74a2d5e03ed2ea5cb32801635243115c36507981))
+
 ## [1.1.0](https://github.com/chenasraf/nextcloud-habitica/compare/v1.0.0...v1.1.0) (2026-12-06)
 
 

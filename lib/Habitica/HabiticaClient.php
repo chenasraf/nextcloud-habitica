@@ -477,7 +477,6 @@ class HabiticaClient {
 			$options['body'] = json_encode($body, JSON_THROW_ON_ERROR);
 		}
 
-		$lastError = null;
 		$attempts = $this->impatient ? 1 : self::MAX_ATTEMPTS;
 		for ($attempt = 1; $attempt <= $attempts; $attempt++) {
 			$this->waitForSpacing();
@@ -521,7 +520,7 @@ class HabiticaClient {
 			throw new HabiticaException($message, $status);
 		}
 
-		throw $lastError ?? new HabiticaException('Habitica could not be reached', 0);
+		throw $lastError;
 	}
 
 	private function waitForSpacing(): void {

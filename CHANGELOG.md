@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/chenasraf/nextcloud-habitica/compare/v1.2.0...v1.2.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **app:** pages will now load faster in the browser ([259fa52](https://github.com/chenasraf/nextcloud-habitica/commit/259fa525756c2f864c9dbc97ec0f6508d26d0962))
+
 ## [1.2.0](https://github.com/chenasraf/nextcloud-habitica/compare/v1.1.0...v1.2.0) (2026-12-16)
 
 

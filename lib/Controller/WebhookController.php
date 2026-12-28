@@ -44,6 +44,9 @@ final class WebhookController extends Controller {
 		parent::__construct($appName, $request);
 	}
 
+	/**
+	 * @return JSONResponse<Http::STATUS_OK|Http::STATUS_NOT_FOUND, array{ok: bool}, array{}>
+	 */
 	#[PublicPage]
 	#[NoCSRFRequired]
 	#[BruteForceProtection(action: 'habitica_webhook')]

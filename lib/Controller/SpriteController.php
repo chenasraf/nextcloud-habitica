@@ -37,6 +37,9 @@ final class SpriteController extends Controller {
 		parent::__construct($appName, $request);
 	}
 
+	/**
+	 * @return DataDisplayResponse<Http::STATUS_OK, array{Content-Type: string}>|Response<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{}>
+	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
 	#[UserRateLimit(limit: 600, period: 60)]

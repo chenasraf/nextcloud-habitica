@@ -37,11 +37,10 @@ export const nextcloudL10nMock = {
   t: (
     _app: string,
     text: string,
-    vars?: Record<string, unknown>,
-    _count?: number,
+    vars?: Record<string, unknown> | number,
     options?: { escape?: boolean },
   ) => {
-    if (vars) {
+    if (vars && typeof vars === 'object') {
       return Object.entries(vars).reduce(
         (acc, [key, value]) =>
           acc.replace(

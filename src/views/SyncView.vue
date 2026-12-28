@@ -234,7 +234,6 @@ export default defineComponent({
             'habitica',
             'Connected to Habitica as {username}.',
             { username: this.status.username },
-            undefined,
             PLAIN,
           )
         : t('habitica', 'Connected to Habitica.')

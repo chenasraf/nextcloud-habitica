@@ -129,7 +129,6 @@ export default {
           'habitica',
           'Connect your Habitica account to enable syncing. You will need your {bStart}User ID{bEnd} and {bStart}API Token{bEnd}.',
           { bStart: '<b>', bEnd: '</b>' },
-          undefined,
           { escape: false },
         ),
         gettingStartedList: [
@@ -141,7 +140,6 @@ export default {
                 '<a style="text-decoration:underline;" href="https://habitica.com/user/settings/siteData" target="_blank" rel="noopener noreferrer">',
               aEnd: '</a>',
             },
-            undefined,
             { escape: false },
           ),
           t('habitica', 'Paste them below and click Connect.'),
@@ -189,19 +187,12 @@ export default {
             'habitica',
             'Connected to Habitica as {username}.',
             { username: this.account.username },
-            undefined,
             PLAIN,
           )
         : this.strings.connected
     },
     userIdLine() {
-      return t(
-        'habitica',
-        'User ID: {userId}',
-        { userId: this.account.user_id ?? '' },
-        undefined,
-        PLAIN,
-      )
+      return t('habitica', 'User ID: {userId}', { userId: this.account.user_id ?? '' }, PLAIN)
     },
     // The step a new user is on, once their account is connected
     nextStep() {

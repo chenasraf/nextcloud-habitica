@@ -178,13 +178,7 @@ export default defineComponent({
       return this.character?.quest ?? null
     },
     avatarLabel(): string {
-      return t(
-        'habitica',
-        'Avatar of {name}',
-        { name: this.character?.name ?? '' },
-        undefined,
-        PLAIN,
-      )
+      return t('habitica', 'Avatar of {name}', { name: this.character?.name ?? '' }, PLAIN)
     },
     summary(): string {
       const character = this.character
@@ -196,7 +190,6 @@ export default defineComponent({
             'habitica',
             'Level {level} {class}',
             { level: character.level, class: this.className(character.class) },
-            undefined,
             PLAIN,
           )
         : t('habitica', 'Level {level}', { level: character.level })
